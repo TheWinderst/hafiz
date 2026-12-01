@@ -1,13 +1,38 @@
 #!/usr/bin/env node
-import { yollar, secenekler, jsonOku, kurulumPlani, dosyalariKopyala, atomik, ayarYaz, ayarYedekle, DOSYALAR } from './kurulum-ortak.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  yollar, secenekler, jsonOku, kurulumPlani, dosyalariKopyala, atomik, ayarYaz, ayarYedekle, DOSYALAR,
+  yerelDosyaPlani, yerelDosyalariGuncelle
+} from './kurulum-ortak.mjs';
 
 try {
   const { kuru, pencere } = secenekler(process.argv.slice(2));
   const y = yollar();
   const eski = jsonOku(y.ayar);
   const plan = kurulumPlani(eski, y, pencere);
-  if (kuru) {
-    console.log('KURU ÇALIŞMA: hiçbir dosya yazılmadı.');
+  if (kuru) console.log('KURU ÇALIŞMA: hiçbir dosya yazılmadı.');
+  for (const uyari of plan.uyarilar) console.log(`Uyarı: ${uyari}`);
+  if (plan.yerel) {
+    const { dizin, olaySayisi, parcalar, beklenen } = plan.yerel;
+    const dosyalar = yerelDosyaPlani(dizin);
+    console.log(`Yerel zincir: ${dizin} (${olaySayisi} olay, ${parcalar.size}/${beklenen} parça).`);
+    for (const { ad, durum } of dosyalar) console.log(`${ad}: ${durum}`);
+    const uyarlama = fs.lstatSync(path.join(dizin, 'hafiz-yerel.mjs'), { throwIfNoEntry: false });
+    console.log(`hafiz-yerel.mjs: ${uyarlama ? 'var, korunur' : 'yok, varsayılanlar kullanılır'}`);
+    console.log('İkinci zincir eklenmez.');
+    // Uyarlama dosyası yokken farklı bir yerel çekirdeğin üstüne yazmak o klasöre özel metin ve yolları siler.
+    const riskli = !uyarlama && dosyalar.some(d => d.ad === 'compact-ortak.mjs' && d.eski && d.durum !== 'aynı');
+    if (riskli) console.log('Uyarı: hafiz-yerel.mjs yok ve yerel çekirdek paketten farklı. Klasöre özel metin, yol ya da ortam adı varsa önce hafiz-yerel.mjs dosyasına taşıyın; gerçek kurulum bu durumda dosyaları güncellemez.');
+    if (!kuru && riskli) throw new Error('yerel çekirdek farklı ve hafiz-yerel.mjs yok; hiçbir dosya değiştirilmedi.');
+    if (!kuru) {
+      const yedek = ayarYedekle(y, eski, plan.ayar);
+      yerelDosyalariGuncelle(dosyalar);
+      ayarYaz(y, eski, plan.ayar, yedek);
+      if (yedek) console.log(`Ayar yedeği: ${yedek}`);
+    }
+    console.log(`Ayar değişikliği: ${eski === plan.ayar ? 'yok' : 'var'}`);
+  } else if (kuru) {
     console.log(`Okunan ayar: ${y.ayar}`);
     console.log(`Kopyalanacak yer: ${y.hedef} (${DOSYALAR.length} dosya; mevcut Hafız ayarı korunur).`);
     console.log('Ayar değişecekse önce zaman damgalı yedeği alınacak. Diğer kancalar korunacak.');

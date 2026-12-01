@@ -131,12 +131,12 @@ test('çıkarım: mesaj ayırıcı ve başlık taklidi "› " ile etkisizleşir'
 
 test('geri basım: kullanıcı etiketi ayardan gelir', () => {
   const ayar = path.join(KOK, 'ayar-etiket.json');
-  fs.writeFileSync(ayar, JSON.stringify({ ...VARSAYILAN_AYAR, kullaniciEtiketi: 'efe' }));
+  fs.writeFileSync(ayar, JSON.stringify({ ...VARSAYILAN_AYAR, kullaniciEtiketi: 'örnek' }));
   const onceki = process.env.HAFIZ_AYAR_DOSYASI;
   process.env.HAFIZ_AYAR_DOSYASI = ayar;
   try {
     const metin = C.geriBasimMetni({ mesajlar: [{ zaman: 'z', metin: 'söz' }], skiller: [] }, 's-etiket');
-    assert.ok(metin.startsWith('EFE SON MESAJLARI'), metin.slice(0, 60));
+    assert.ok(metin.startsWith('ÖRNEK SON MESAJLARI'), metin.slice(0, 60));
   } finally { process.env.HAFIZ_AYAR_DOSYASI = onceki; }
 });
 
@@ -316,7 +316,7 @@ test('PostCompact: alt ajan özeti kaydedilmez', () => {
 
 test('izinler: oturum klasörü 0700, durum ve özet dosyaları 0600', () => {
   const sid = 'izin-1';
-  const yol = rollout(sid, [meta(sid), kul('söz'), compacted('ÖZET')]);
+  const yol = rollout(sid, [meta(sid), kul('söz'), compacted('ÖZET', [], new Date().toISOString())]);
   kos('codex-oncesi.mjs', girdi(sid, yol));
   kos('codex-sonrasi-kaydet.mjs', girdi(sid, yol));
   assert.equal(izin(path.join(DURUM, sid)), '700');
@@ -326,16 +326,16 @@ test('izinler: oturum klasörü 0700, durum ve özet dosyaları 0600', () => {
 });
 
 // =========================================================== güven özeti formülü
-// Codex 0.171.0'ın gerçek oturumda güvenip çalıştırdığı kurulu Hafız kancalarının kayıtları (22.11.2026).
-const GERCEK_KOK = "/Users/" + "thewinderst" + "/.codex/hafiz";
-const KOMUT = ad => `'/opt/homebrew/bin/node' '${GERCEK_KOK}/${ad}'`;
-test('güven formülü: Codex tarafından kabul edilen üç gerçek kayıt tutar', () => {
+// Codex 0.171.0 güven formülü için örnek kurulum vektörleri.
+const ORNEK_KOK = '/Users/kullanici/.codex/hafiz';
+const KOMUT = ad => `'/opt/homebrew/bin/node' '${ORNEK_KOK}/${ad}'`;
+test('güven formülü: üç örnek kurulum vektörü tutar', () => {
   assert.equal(K.guvenHash('PreCompact', undefined, { type: 'command', command: KOMUT('codex-oncesi.mjs'), timeout: 10 }),
-    'sha256:441ad199f5347f711bf87c94ed24b08b3a7bb00b8a5d76c3315fb92e9d9c1403');
+    'sha256:c57a3e78ad58b23c68177bd736fd998a718d5b47b3197e6d90f0850cd0d816a2');
   assert.equal(K.guvenHash('PostCompact', undefined, { type: 'command', command: KOMUT('codex-sonrasi-kaydet.mjs'), timeout: 10 }),
-    'sha256:78dded6216f9c523e5df9bb2914b905dbd355ecc6c1e8dc6121763c06787e374');
+    'sha256:86e2ebf54f0936232812863292ae6cbc18cb0e1bbc89f98a218409288c9f735f');
   assert.equal(K.guvenHash('SessionStart', '^compact$', { type: 'command', command: KOMUT('codex-geri-yukle.mjs'), timeout: 10, additionalContextLimit: 15000 }),
-    'sha256:2bc8a3bda65769cdd09a28cf16c8906949d7f4f3e71d55e7caefb4f6a91af589');
+    'sha256:73f322f2cead2c2a96c216e3e230d4a3b71f4f3efcba156a998f9ff36fd79c2d');
 });
 
 test('güven anahtarı: olay adı snake_case, grup ve işleyici sırası', () => {
@@ -624,7 +624,7 @@ test('kurulu düzen: kancalar $CODEX_HOME/hafiz-durum içine yazar, ayar ve dil 
   assert.equal(oku(ayarYolu).parcaSayisi, 2, 'ayar yeniden kurulumda korunur');
   assert.equal(fs.readFileSync(path.join(hedef, 'ozet-talimati.md'), 'utf8'), fs.readFileSync(path.join(DIZIN, 'ozet-talimati.en.md'), 'utf8'));
   const sid = 'uctan-1';
-  const yol = rollout(sid, [meta(sid), ...Array.from({ length: 12 }, (_, i) => kul(`K${String(i).padStart(2, '0')} ` + 'ö'.repeat(3000))), compacted('KURULU ÖZET')], h);
+  const yol = rollout(sid, [meta(sid), ...Array.from({ length: 12 }, (_, i) => kul(`K${String(i).padStart(2, '0')} ` + 'ö'.repeat(3000))), compacted('KURULU ÖZET', [], new Date().toISOString())], h);
   const env = { PATH: process.env.PATH, HOME: EV, CODEX_HOME: h };
   const calis = (ad, ek = {}) => spawnSync(process.execPath, [path.join(hedef, ad)], { input: JSON.stringify(girdi(sid, yol, ek)), env, encoding: 'utf8', timeout: 30000 });
   assert.equal(calis('codex-oncesi.mjs').status, 0);

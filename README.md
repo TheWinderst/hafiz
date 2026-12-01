@@ -75,6 +75,25 @@ Sayısal değerler tam sayı olmalı. Parça sayısı 1–20, parça uzunluğu 2
 
 İleri kullanımda `HAFIZ_AYAR_DOSYASI` ile başka ayar dosyası, `HAFIZ_DURUM_DIZIN` ile başka durum konumu, `HAFIZ_PROJELER_DIZIN` ile başka konuşma kaydı kökü seçilebilir. Varsayılan konuşma kayıtları `~/.claude/projects/` altındadır. `HAFIZ_TEST=1` yalnız sınamaların kendi klasörlerinde temizlik yapabilmesi içindir; normal kullanımda ayarlamayın.
 
+### Yerel uyarlama ve mevcut kanca zinciri
+
+Kancaların bulunduğu klasöre isteğe bağlı bir `hafiz-yerel.mjs` koyup tercihlerinizi
+`export default { … }` ile verebilirsiniz. `ortam` durum, proje ve test ortam
+değişkenlerinin adlarını (`durum`, `projeler`, `test`), `durumDizini` durum
+yolunu, `temizlikSoneki` ve `sahiplikIsareti` temizleme koşullarını,
+`sureler` tazelik ve tarama sürelerini milisaniye olarak belirler
+(`durumTazelikMs`, `taramaMs`). `metinler` başlıkları, talimatı ve diğer
+çıktı metinlerini değiştirir. Parametreli metinler fonksiyon olarak,
+`yapiTaklidi` ise düzenli ifade olarak verilir. Eksik veya yanlış tipteki
+alanlar paket varsayılanlarını kullanır.
+
+Kurucu, `settings.json` içinde aynı klasörden çalışan PreCompact, PostCompact
+ve SessionStart(compact) kancalarını tanır. Klasör paket hedefinin dışındaysa
+ve ortak çekirdeği içeriyorsa yalnız oradaki beş modülü günceller. Değişen
+dosyaların yedeğini alır, yerel uyarlamayı ve JSON ayarını korur, varsa eski
+paket kayıtlarını kaldırır. `node install.mjs --kuru` zinciri, eksik parçaları
+ve dosya farklarını yazmadan gösterir.
+
 ## Gizlilik ve saklama
 
 Her şey bilgisayarınızda kalır; Hafız hiçbir yere veri göndermez. Kaynak konuşma kaydını yalnız okur. Saklanan mesajlar ve özetler sizin konuşmanızın içeriğini taşıdığı için paketin paylaşılacak kısmı program dosyalarıdır; kişisel arşiviniz değildir.
@@ -108,6 +127,8 @@ Yapıştırılmış sayfa ve dosya içerikleri geri verilen mesajlarda yer tutuc
 Claude Code masaüstü uygulamasında, yazı kutusunun üstündeki satırın sağ ucunda tek bir hap gösterir: örneğin **436k / 500k** ve ince bir doluluk çubuğu. `k`, bin demektir. Sayı normal yazı rengindedir; çubuk ve çerçeve %80'den itibaren amber, %95'ten itibaren kırmızıdır. Renkler uygulamanın tema anahtarlarından gelir; açık ve koyu görünümü izler. Sol taraf boş kalır. Başka modların haplarını taşımaz veya yeniden çizmez; mod API'sinin her moda ayırdığı satırda durur.
 
 Pencere, geçerli bir `autoCompactWindow` ayarı varsa ondan, yoksa modelin bildirdiği bağlam penceresinden okunur; sabit 500 bin kabul edilmez. Sayılar son model yanıtının giriş kullanımını gösterir, yazılmakta olan yanıtın canlı sözcük sayısını göstermez. Görünüm beş saniyede bir yoklanır ve tur bittiğinde yenilenir, ama bant yalnız değer değişince yeniden çizilir; böylece o sırada yapılan tıklamalar düşmez. Henüz ölçüm yoksa veya ölçüm okunamıyorsa hap gösterilmez. Sayaç herhangi bir model isteği göndermez.
+
+`HAFIZ_SAYAC_ESIKLER` ortam değişkeniyle virgülle ayrılmış uyarı eşikleri (örneğin `290000,350000`) ölçekte çentik olarak işaretlenir; yoksa renkler yalnız %80 ve %95'te değişir. Ölçüm bir süre yenilenemezse sayının başındaki `~` eski ölçümü gösterdiğini söyler. Kısaltmadan sonra sayaç önceki ve yeni boyutu yan yana gösterir; pakette geri yükleme kanıtı kaynağı olmadığı için yanındaki işaret `?` kalır.
 
 Sayı her dolulukta tıklanabilir. %80'den itibaren sayının yanında **Temiz compact** yazısı da görünür ve o da aynı düğmenin parçasıdır. Basınca **Compact edilsin mi? Evet / Vazgeç** sorusu açılır; sayı soru sırasında da görünür kalır. Cevap verilmezse soru sekiz saniye sonra kendiliğinden kapanır. Evet, `/compact` ile aynı kısaltma işlemini başlatır. Özette işin durumunu, kullanıcının kararlarını ve düzeltmelerini korumasını ister. Hafız'ın mesaj saklama kancaları kuruluysa bu kısaltmada da çalışır. Sayaç tek başına kullanılabilir; Hafız kancalarına veya başka bir moda bağımlı değildir.
 

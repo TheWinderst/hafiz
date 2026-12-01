@@ -53,49 +53,165 @@ function listeDogrula(s) {
 export function bizeAit(g, k, olay, kayitlar) {
   return kayitlar.some(r => r.olay === olay && (r.matcher || '') === (g.matcher || '') && r.kanca.type === k.type && r.kanca.command === k.command);
 }
-export function kancalariKaldir(s, kayitlar) {
+export function kancalariKaldir(s, kayitlar, degismeyeniKoru = false) {
   listeDogrula(s);
   const v = structuredClone(s);
+  let degisti = false;
   for (const olay of ['PreCompact', 'PostCompact', 'SessionStart']) {
     if (!v.hooks?.[olay]) continue;
     const kalan = [];
+    let olayDegisti = false;
     for (const g of v.hooks[olay]) {
       const yeni = g.hooks.filter(k => !bizeAit(g, k, olay, kayitlar));
       if (yeni.length === g.hooks.length) kalan.push(g);
-      else if (yeni.length) kalan.push({ ...g, hooks: yeni });
+      else {
+        olayDegisti = true;
+        if (yeni.length) kalan.push({ ...g, hooks: yeni });
+      }
     }
+    if (degismeyeniKoru && !olayDegisti) continue;
+    degisti ||= olayDegisti;
     if (kalan.length) v.hooks[olay] = kalan;
     else delete v.hooks[olay];
   }
+  if (degismeyeniKoru && !degisti) return s;
   if (v.hooks && !Object.keys(v.hooks).length) delete v.hooks;
   return v;
 }
+
+const YEREL_DOSYALAR = ['hafiz-ayar.mjs', ...DOSYALAR.filter(ad => ad.startsWith('compact-'))];
+const BETIKLER = { PreCompact: 'compact-oncesi.mjs', PostCompact: 'compact-sonrasi-kaydet.mjs', SessionStart: 'compact-geri-yukle.mjs' };
+
+// Ayardaki basit betik çağrılarını ayrıştırır. Komutları çalıştırmaz.
+function komutSozcukleri(komut) {
+  if (typeof komut !== 'string') return [];
+  const sozcuk = /(?:'[^']*'|"[^"]*"|\\[^\r\n]|[^\s'"\\;&|<>()])+/gy;
+  const parcalar = [];
+  for (let i = 0; i < komut.length;) {
+    if (/\s/.test(komut[i])) { i++; continue; }
+    sozcuk.lastIndex = i;
+    const m = sozcuk.exec(komut);
+    if (!m) return [];
+    parcalar.push(m[0].replace(/'([^']*)'|"([^"]*)"|\\(.)/g, (_, tek, cift, kacis) => tek ?? cift ?? kacis));
+    i = sozcuk.lastIndex;
+  }
+  return parcalar;
+}
+
+function compactEslesir(matcher) {
+  if (matcher === undefined || matcher === '' || matcher === '*') return true;
+  if (typeof matcher !== 'string') return false;
+  try { return new RegExp(`^(?:${matcher})$`).test('compact'); } catch { return false; }
+}
+
+function zincirKayitlari(ayar) {
+  const kayitlar = [];
+  for (const [olay, betik] of Object.entries(BETIKLER)) {
+    for (const g of ayar.hooks?.[olay] ?? []) {
+      if (olay === 'SessionStart' && !compactEslesir(g.matcher)) continue;
+      for (const kanca of g.hooks) {
+        if (!(kanca?.type === 'command' || kanca?.type === undefined)) continue;
+        const komut = komutSozcukleri(kanca?.command);
+        const i = komut.findIndex((p, ix) => ix < 2 && path.basename(p) === betik);
+        if (i < 0) continue;
+        const yol = komut[i].startsWith('~/') ? path.join(os.homedir(), komut[i].slice(2)) : komut[i];
+        if (!path.isAbsolute(yol)) continue;
+        const argumanlar = komut.slice(i + 1);
+        const parca = /^--parca(?:=(\d+))?$/.exec(argumanlar[0]);
+        const n = Number(parca?.[1] ?? argumanlar[1]);
+        if (olay === 'SessionStart' && (!parca || !Number.isSafeInteger(n) || n < 1 || argumanlar.length !== (parca[1] ? 1 : 2))) continue;
+        if (olay !== 'SessionStart' && argumanlar.length) continue;
+        kayitlar.push({ olay, matcher: g.matcher, kanca, yol, parca: olay === 'SessionStart' ? n : null });
+      }
+    }
+  }
+  return kayitlar;
+}
+
+function gercekDizin(dizin) {
+  try { return fs.realpathSync(dizin); } catch { return path.resolve(dizin); }
+}
+function hedefIcinde(dizin, hedef) {
+  return dizin === hedef || dizin.startsWith(hedef + path.sep);
+}
+function okunurDosya(yol) {
+  try { fs.accessSync(yol, fs.constants.R_OK); return fs.statSync(yol).isFile(); } catch { return false; }
+}
+
+function yerelZincir(ayar, hedef) {
+  const kok = gercekDizin(hedef);
+  const adaylar = new Map();
+  const paketKayitlari = [];
+  for (const kayit of zincirKayitlari(ayar)) {
+    const dizin = path.dirname(kayit.yol);
+    const gercek = gercekDizin(dizin);
+    if (hedefIcinde(path.resolve(dizin), hedef) || hedefIcinde(gercek, kok)) {
+      if (path.resolve(dizin) === hedef || gercek === kok) paketKayitlari.push(kayit);
+      continue;
+    }
+    if (!fs.existsSync(path.join(gercek, 'compact-ortak.mjs'))) continue;
+    if (!adaylar.has(gercek)) adaylar.set(gercek, []);
+    adaylar.get(gercek).push(kayit);
+  }
+  // Kayıt öncesi ya da geri yükleme kancası olan her yerel klasör zincir sayılır: eksik olay varsa
+  // ikinci bir tam zincir eklenmez, eksik uyarı olarak gösterilir.
+  const zincirler = [...adaylar].filter(([, kayitlar]) => kayitlar.some(k => k.olay === 'PreCompact' || k.olay === 'SessionStart'));
+  if (zincirler.length > 1) throw new Error(`Birden fazla yerel zincir bulundu: ${zincirler.map(([d]) => d).join(', ')}`);
+  if (!zincirler.length) return null;
+  const [dizin, kayitlar] = zincirler[0];
+  const parcalar = new Set(kayitlar.filter(k => k.parca !== null).map(k => k.parca));
+  const beklenen = ayarOku(path.join(dizin, 'hafiz-ayar.json')).parcaSayisi;
+  const eksik = Array.from({ length: beklenen }, (_, i) => i + 1).filter(n => !parcalar.has(n));
+  const olaylar = new Set(kayitlar.map(k => k.olay));
+  const uyarilar = Object.keys(BETIKLER).filter(o => !olaylar.has(o)).map(o => `eksik olay: ${o} (${BETIKLER[o]})`);
+  if (eksik.length) uyarilar.push(`eksik parça: ${eksik.join(', ')}`);
+  for (const yol of new Set(kayitlar.map(k => k.yol))) {
+    if (!okunurDosya(yol)) uyarilar.push(`betik okunamıyor: ${yol}`);
+  }
+  return { dizin, olaySayisi: olaylar.size, parcalar, beklenen, uyarilar, paketKayitlari };
+}
+
 export function kurulumPlani(s, y, pencere) {
+  listeDogrula(s);
   const ayarYolu = fs.existsSync(path.join(y.hedef, 'hafiz-ayar.json')) ? path.join(y.hedef, 'hafiz-ayar.json') : path.join(KAYNAK, 'hafiz-ayar.json');
   const istenen = kancaListesi(y.hedef, ayarOku(ayarYolu).parcaSayisi);
   const onceki = jsonOku(y.kayit).kancalar;
   if (onceki !== undefined && !Array.isArray(onceki)) throw new Error('Kurulum kaydı tanınmıyor.');
   // Eski yürütücü yolu / parça sayısı da kayıttan tanınır.
-  const v = kancalariKaldir(s, [...(onceki || []), ...kancaListesi(y.hedef, 20)]);
+  const paketKayitlari = [...(onceki || []), ...kancaListesi(y.hedef, 20)];
+  const uyarilar = s.disableAllHooks === true ? ['disableAllHooks etkin: tüm kancalar kapalı'] : [];
+  const yerel = yerelZincir(s, y.hedef);
+  if (yerel) {
+    const ayar = kancalariKaldir(s, [...paketKayitlari, ...yerel.paketKayitlari], true);
+    return { ayar, yerel, uyarilar: [...uyarilar, ...yerel.uyarilar] };
+  }
+  const v = kancalariKaldir(s, paketKayitlari);
   v.hooks ||= {};
   for (const r of istenen) {
     v.hooks[r.olay] ||= [];
     v.hooks[r.olay].push({ ...(r.matcher ? { matcher: r.matcher } : {}), hooks: [r.kanca] });
   }
   if (pencere !== undefined) v.autoCompactWindow = pencere;
-  return { ayar: v, kancalar: istenen };
+  return { ayar: v, kancalar: istenen, uyarilar };
 }
-export function atomik(yol, metin) {
+export function atomik(yol, metin, kip = 0o600) {
   const tmp = `${yol}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try { fs.writeFileSync(tmp, metin, { mode: 0o600, flag: 'wx' }); fs.renameSync(tmp, yol); }
+  try {
+    fs.writeFileSync(tmp, metin, { mode: kip, flag: 'wx' });
+    if (kip !== 0o600) fs.chmodSync(tmp, kip);
+    fs.renameSync(tmp, yol);
+  }
   finally { try { fs.unlinkSync(tmp); } catch {} }
+}
+function yedekle(yol) {
+  const yedek = `${yol}.hafiz-yedek-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID()}`;
+  fs.copyFileSync(yol, yedek, fs.constants.COPYFILE_EXCL);
+  fs.chmodSync(yedek, 0o600);
+  return yedek;
 }
 export function ayarYedekle(y, onceki, sonraki) {
   if (JSON.stringify(onceki) === JSON.stringify(sonraki) || !fs.existsSync(y.ayar)) return null;
-  const yedek = `${y.ayar}.hafiz-yedek-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID()}`;
-  fs.copyFileSync(y.ayar, yedek, fs.constants.COPYFILE_EXCL);
-  fs.chmodSync(yedek, 0o600);
-  return yedek;
+  return yedekle(y.ayar);
 }
 export function ayarYaz(y, onceki, sonraki, hazirYedek) {
   if (JSON.stringify(onceki) === JSON.stringify(sonraki)) return null;
@@ -112,4 +228,42 @@ export function dosyalariKopyala(y) {
     if (ad === 'hafiz-ayar.json' && fs.existsSync(hedef)) continue;
     atomik(hedef, fs.readFileSync(path.join(KAYNAK, ad)));
   }
+}
+
+function satirFarki(eski, yeni) {
+  const satirlar = veri => veri.toString('utf8').match(/[^\n]*\n|[^\n]+$/g) || [];
+  const a = satirlar(eski);
+  const b = satirlar(yeni);
+  // En uzun ortak alt dizi, eklenen ve silinen gerçek satır sayısını verir.
+  const ortak = new Uint32Array(b.length + 1);
+  for (const satir of a) {
+    let capraz = 0;
+    for (let j = 1; j <= b.length; j++) {
+      const ust = ortak[j];
+      ortak[j] = satir === b[j - 1] ? capraz + 1 : Math.max(ust, ortak[j - 1]);
+      capraz = ust;
+    }
+  }
+  return `farklı (+${b.length - ortak[b.length]} -${a.length - ortak[b.length]} satır)`;
+}
+
+export function yerelDosyaPlani(dizin) {
+  return YEREL_DOSYALAR.map(ad => {
+    const yol = path.join(dizin, ad);
+    const yeni = fs.readFileSync(path.join(KAYNAK, ad));
+    try {
+      const stat = fs.lstatSync(yol, { throwIfNoEntry: false });
+      if (!stat) return { ad, yol, yeni, durum: 'yok (eklenecek)' };
+      if (!stat.isFile()) throw new Error('normal dosya bekleniyor');
+      const eski = fs.readFileSync(yol);
+      return { ad, yol, yeni, eski, kip: stat.mode & 0o777, durum: eski.equals(yeni) ? 'aynı' : satirFarki(eski, yeni) };
+    } catch (hata) { return { ad, yol, hata, durum: 'okunamadı' }; }
+  });
+}
+
+export function yerelDosyalariGuncelle(dosyalar) {
+  for (const { yol, hata } of dosyalar) if (hata) throw new Error(`${yol}: ${hata.message}`);
+  const degisenler = dosyalar.filter(({ eski, yeni }) => !eski?.equals(yeni));
+  for (const { yol, eski } of degisenler) if (eski) yedekle(yol);
+  for (const { yol, yeni, kip } of degisenler) atomik(yol, yeni, kip);
 }

@@ -13,9 +13,15 @@ function hazirla(on: any, tokens: number | undefined = 436_000, ayar: unknown = 
   return clock
 }
 
+async function oturumAc($: any, on: any) {
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+}
+
 test('sayılar, tema renkleri ve sağ hizalama; alttaki çizim korunur', async ($, on) => {
   hazirla(on)
   on('ui.render', ($, e) => $.ui.resolve(e).Text({ children: 'Diğer çizim' }))
+  await oturumAc($, on)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     expect((await ui.find({ type: 'Text', text: '436k / 500k' }))?.props.color).toBe('text')
@@ -29,6 +35,7 @@ test('sayılar, tema renkleri ve sağ hizalama; alttaki çizim korunur', async (
 
 test('ayar yoksa model penceresi kullanılır; ölçüm yoksa sayı uydurulmaz', async ($, on) => {
   hazirla(on, 436_000, null)
+  await oturumAc($, on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /436k/ }))?.text).toBe('436k / 1000k')
   expect(await ui.find({ type: 'Text', text: 'Temiz compact' })).toBeFalsy()
@@ -38,6 +45,7 @@ test('ayar yoksa model penceresi kullanılır; ölçüm yoksa sayı uydurulmaz',
 test('yeni pencerede ölçüm henüz yoksa hap çizilmez', async ($, on) => {
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
   on('settings.read', () => ({ value: {} }))
+  await oturumAc($, on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ key: 'sayac-hap' })).toBeFalsy()
   expect(await ui.keepsBeneath()).toBe(true)
@@ -48,6 +56,7 @@ test('tur sürerken de sayaç düğmesi vardır; Evet sonrası "Compact sırada"
   hazirla(on)
   let bitir!: () => void
   on('command.run', { command: 'compact' }, () => new Promise(r => { bitir = () => r({ text: '' }) }))
+  await oturumAc($, on)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface, props: { ...PROPS, isWorking: true } })
     expect(await ui.find({ key: 'sayac' })).toBeTruthy()
@@ -67,6 +76,7 @@ test('onay ve vazgeçme; compact çağrısı kullanıcı onayından sonra bir ke
   hazirla(on)
   let cagrilar = 0
   on('session.compact', (_, e) => { cagrilar++; expect(e.instructions).toContain('kullanıcının'); return { messages: [{ role: 'user', text: 'Özet', toolUses: [] }] } })
+  await oturumAc($, on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'sayac' })
   expect(await ui.find({ key: 'evet' })).toBeTruthy()
@@ -85,6 +95,7 @@ test('komut çalışmaz ve doğrudan compact da reddedilirse açık bildirim, ot
   let cagrilar = 0
   on('ui.toast', (_, e) => { bildirim = e.text; return { value: undefined } })
   on('session.compact', () => { cagrilar++; throw new Error('busy') })
+  await oturumAc($, on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'sayac' })
   await ui.press({ key: 'evet' })
@@ -99,6 +110,7 @@ test('kısaltma kancası durdurduğunda ayrı bildirim gösterilir', async ($, o
   let bildirim = ''
   on('ui.toast', (_, e) => { bildirim = e.text; return { value: undefined } })
   on('session.compact', () => ({ skip: 'test' }))
+  await oturumAc($, on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'sayac' })
   await ui.press({ key: 'evet' })
@@ -134,25 +146,27 @@ test('yoklama tek saat kurar ve oturum bitiminde iptal edilir', async ($, on) =>
   await ui.unmount()
 })
 
-test('eşik renkleri ve ayar değişikliği çizimde uygulanır', async ($, on) => {
+test('eşik renkleri ve ayar değişikliği yoklamada uygulanır', async ($, on) => {
+  const clock = mock.clock(on)
   let tokens = 399_999
   let ayar = 500_000
   on('session.usage', () => ({ value: { startedAt: 0, context: { tokens, window: 1_000_000 }, rateLimits: [] } }))
   on('settings.read', () => ({ value: { autoCompactWindow: ayar } }))
+  await oturumAc($, on)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     for (const [n, renk, temiz] of [[0, 'subtle', false], [399_999, 'subtle', false], [400_000, 'warning', true], [474_999, 'warning', true], [475_000, 'error', true], [600_000, 'error', true]] as const) {
       tokens = n
-      await ui.redraw()
+      await clock.advance(5000)
       expect((await ui.find({ key: 'sayac-hap' }))?.props.borderColor).toBe(renk)
       expect(Boolean(await ui.find({ type: 'Text', text: 'Temiz compact' }))).toBe(temiz)
       expect(await ui.find({ key: 'sayac' })).toBeTruthy()
       if (surface === 'desktop') {
-        expect((await ui.find({ key: 'cubuk' }))?.props.height).toBe(0.35)
+        expect((await ui.find({ type: 'Svg' }))?.props.height).toBe(4)
       }
     }
     ayar = 1_000_000
-    await ui.redraw()
+    await clock.advance(5000)
     expect(await ui.find({ type: 'Text', text: '600k / 1000k' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: 'Temiz compact' })).toBeFalsy()
     ayar = 500_000
@@ -166,6 +180,7 @@ test('evet: compact önce /compact komutu olarak çalışır, doğrudan çağrı
   let dogrudan = 0
   on('command.run', { command: 'compact' }, (_, e) => { komutlar.push(e); return { text: '' } })
   on('session.compact', () => { dogrudan++; return { messages: [{ role: 'user', text: 'Özet', toolUses: [] }] } })
+  await oturumAc($, on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'sayac' })
   await ui.press({ key: 'evet' })
@@ -177,6 +192,7 @@ test('evet: compact önce /compact komutu olarak çalışır, doğrudan çağrı
 
 test('%80 altında da sayaç düğmesi var; basınca soru açılır', async ($, on) => {
   hazirla(on, 145_000)
+  await oturumAc($, on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const dugme = await ui.find({ key: 'sayac' })
   expect(dugme?.type).toBe('Button')
@@ -195,6 +211,7 @@ test('tur sürerken Evet: command.run bir kez, "Compact sırada", çözülünce 
   let bitir!: () => void
   const calisan: any[] = []
   on('command.run', { command: 'compact' }, (_, e) => { calisan.push(e); return new Promise(r => { bitir = () => r({ text: '' }) }) })
+  await oturumAc($, on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...PROPS, isWorking: true } })
   await ui.press({ key: 'sayac' })
   await ui.press({ key: 'evet' })
@@ -211,6 +228,7 @@ test('tur sürerken Evet: command.run bir kez, "Compact sırada", çözülünce 
 
 test('soru 8 sn içinde cevaplanmazsa kendiliğinden kapanır', async ($, on) => {
   const clock = hazirla(on)
+  await oturumAc($, on)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'sayac' })
   expect(await ui.find({ key: 'evet' })).toBeTruthy()

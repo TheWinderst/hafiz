@@ -12,7 +12,7 @@ function ortam() {
   const eleman = type => ({ children = [], ...props } = {}) => ({ type, props, children: Array.isArray(children) ? children : [children] });
   const $ = {
     ui: {
-      resolve: () => ({ Box: eleman('Box'), Text: eleman('Text'), Button: eleman('Button') }),
+      resolve: () => ({ Box: eleman('Box'), Text: eleman('Text'), Button: eleman('Button'), Svg: eleman('Svg') }),
       invalidate: () => yenileme++, toast: text => bildirimler.push(text),
     },
     clock: {
@@ -21,10 +21,18 @@ function ortam() {
     },
     session: { usage: async () => ({ context: { tokens, window: 1000000 } }), compact: async () => { compact++; return { messages: [] }; } },
     settings: { read: async () => ayar },
+    env: { get: async () => undefined },
   };
   const alt = { type: 'Text', props: {}, children: ['diğer mod'] };
-  const cagir = (ad, e = {}, next = async () => ({})) => hooks.get(ad)($, e, next);
-  const ciz = (isWorking = false, hasSurvey = false) => cagir('ui.render', { surface: 'desktop', props: { isWorking, hasSurvey } }, async () => alt);
+  let basladi = false;
+  const cagir = (ad, e = {}, next = async () => ({})) => {
+    if (ad === 'session.start' || ad === 'turn.start') basladi = true;
+    return hooks.get(ad)($, e, next);
+  };
+  const ciz = async (isWorking = false, hasSurvey = false) => {
+    if (!basladi) await cagir('session.start');
+    return cagir('ui.render', { surface: 'desktop', props: { isWorking, hasSurvey } }, async () => alt);
+  };
   return { $, timers, sureler, bildirimler, cagir, ciz, alt,
     ayarla: v => { ayar = v; }, tokens: v => { tokens = v; },
     sayilar: () => ({ compact, iptal, yenileme }),
@@ -57,11 +65,12 @@ test('sayaç: tek sağ hap, tema rengi, alttaki mod ve anket korunur', async () 
   const agac = await o.ciz();
   assert.equal(bul(agac, 'sayac-satir').props.justifyContent, 'flex-end');
   assert.equal(bul(agac, 'sayac-hap').props.borderColor, 'warning');
-  assert.equal(bul(agac, 'cubuk').children[0].props.backgroundColor, 'warning');
+  assert.match(bul(agac, 'cubuk').props.source, /#EF9F27/);
   assert.equal(agac.children[1], o.alt);
   assert.equal(await o.ciz(false, true), o.alt);
-  o.tokens(undefined);
-  assert.equal(await o.ciz(), o.alt);
+  const olcumsuz = ortam();
+  olcumsuz.tokens(undefined);
+  assert.equal(await olcumsuz.ciz(), olcumsuz.alt);
 });
 
 const bosalt = () => new Promise(resolve => setImmediate(resolve));
@@ -72,9 +81,10 @@ test('sayaç: tur sürerken de düğme vardır; %80 altında da tıklanır', asy
   let agac = await o.ciz(true);
   assert.ok(bul(agac, 'sayac'));
   assert.ok(bul(agac, 'temiz-yazi'));
-  assert.equal(bul(agac, 'sayac').props.label, 'Compact');
+  assert.equal(bul(agac, 'sayac').props.label, 'Kısaltma 500 binde.');
   assert.equal(bul(agac, 'bekle'), undefined);
   o.tokens(100000);
+  await o.timers[0].fn();
   agac = await o.ciz(false);
   assert.ok(bul(agac, 'sayac'));
   assert.equal(bul(agac, 'temiz-yazi'), undefined);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// SessionStart kancasi (yalniz source=compact): Kullanıcının compact oncesi son mesajlarini
-// birebir geri basar. Kanca basina 10.000 karakter tavani oldugu icin settings'te uc kez
-// cagrilir: --parca 1, --parca 2, --parca 3 (parcalar ayni sirali listeden belirleyici dilimlenir).
+// SessionStart kancasi (yalniz source=compact): kullanicinin compact oncesi son mesajlarini
+// birebir geri basar. Kanca basina 10.000 karakter tavani oldugu icin her parca
+// ayri cagrilir (--parca N); parcalar ayni sirali listeden belirleyici dilimlenir.
 // Hata: sessiz, hata.log'a yazar, 0 ile cikar.
 import * as O from './compact-ortak.mjs';
 
@@ -19,15 +19,17 @@ try {
   const g = JSON.parse((await O.stdinOku()) || '{}');
   const n = parcaNo(process.argv.slice(2));
   if (g.source === 'compact' && n && O.altAjanKimligi(g)) {
-    // Alt ajan compact'i: kullanici mesajlari ve skill hatirlatmasi basilmaz (ana oturuma aittir); yalniz
-    // 1. parcada alt ajanin kendi gorev tanimi birebir geri basilir. Dokum yoksa ya da yol disariya
-    // cikarsa sessiz.
+    // Alt ajan (isci) compact'i: kullanicinin mesajlari ve skill hatirlatmasi basilmaz; yalniz parca 1'de
+    // iscinin kendi gorev tanimi birebir geri basilir. Dosya yoksa ya da yol disariya cikarsa sessiz.
     const metin = O.altAjanGorevMetni(n, g);
     if (metin) O.bas(metin);
   } else if (g.source === 'compact' && n) {
-    const k = O.kendiTranskripti(g.transcript_path);
-    if (!k.ok) throw new Error(O.yazi(`reddedildi: ${k.neden}`, `rejected: ${k.neden}`));
-    const veri = O.durumHazirla({ ...g, transcript_path: k.yol });
+    const d = O.dokumDogrula(g);
+    if (!d.ok) {
+      O.reddiGunluge('compact-geri-yukle', d.kod, g.session_id);
+      process.exit(0);
+    }
+    const veri = O.durumHazirla({ ...g, transcript_path: d.yol });
     if (veri) { const metin = O.parcaMetni(n, veri, g.session_id); if (metin) O.bas(metin); }
   }
 } catch (e) {
