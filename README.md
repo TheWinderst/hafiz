@@ -61,7 +61,7 @@ Kurulumdan sonra **`~/.claude/hafiz/hafiz-ayar.json`** dosyasını bir metin dü
 | `saklamaGunu` | `7` | Bu kadar gündür güncellenmeyen konuşma klasörleri temizlenir. |
 | `boyutMB` | `50` | Arşiv bu eşiği aşınca en eski konuşmalar önce temizlenir. |
 | `toplamKarakter` | `80000` | Saklanacak mesaj metinlerinin toplam üst sınırı. |
-| `mesajKarakter` | `4000` | Tek mesajın üst sınırı; uzunsa başı ve sonu korunarak arası kırpılır. |
+| `mesajKarakter` | `5600` | Tek mesajın üst sınırı; uzunsa başı ve sonu korunarak arası kırpılır. |
 | `parcaSayisi` | `3` | Konuşmaya geri verilen parça sayısı. |
 | `parcaKarakter` | `9500` | Her parçanın, başlık ve satır sonu dahil üst sınırı. |
 | `ozetSayisi` | `5` | Her konuşmada tutulacak son özet sayısı. |
@@ -126,7 +126,7 @@ Yapıştırılmış sayfa ve dosya içerikleri geri verilen mesajlarda yer tutuc
 
 Claude Code masaüstü uygulamasında, yazı kutusunun üstündeki satırın sağ ucunda tek bir hap gösterir: örneğin **436k / 500k** ve ince bir doluluk çubuğu. `k`, bin demektir. Sayı normal yazı rengindedir; çubuk ve çerçeve %80'den itibaren amber, %95'ten itibaren kırmızıdır. Renkler uygulamanın tema anahtarlarından gelir; açık ve koyu görünümü izler. Sol taraf boş kalır. Başka modların haplarını taşımaz veya yeniden çizmez; mod API'sinin her moda ayırdığı satırda durur.
 
-Pencere, geçerli bir `autoCompactWindow` ayarı varsa ondan, yoksa modelin bildirdiği bağlam penceresinden okunur; sabit 500 bin kabul edilmez. Sayılar son model yanıtının giriş kullanımını gösterir, yazılmakta olan yanıtın canlı sözcük sayısını göstermez. Görünüm beş saniyede bir yoklanır ve tur bittiğinde yenilenir, ama bant yalnız değer değişince yeniden çizilir; böylece o sırada yapılan tıklamalar düşmez. Henüz ölçüm yoksa veya ölçüm okunamıyorsa hap gösterilmez. Sayaç herhangi bir model isteği göndermez.
+Pencere, geçerli bir `autoCompactWindow` ayarı varsa ondan, yoksa modelin bildirdiği bağlam penceresinden okunur; sabit 500 bin kabul edilmez. Gösterilen üst sınır ile kısaltma noktası ayrı kavramlardır: Claude Code otomatik kısaltmayı ayardaki pencereden yaklaşık 33 bin önce başlatır (ayar 370 binse 337 binde, 403 binse 370 binde). Kısaltma noktası 400 bini aşmadıkça üst sınır `400k` olarak gösterilir (örneğin **122k / 400k**), kısaltma noktası ölçekte kalın çentikle işaretlenir ve o noktadan itibaren renk kırmızıdır; başlık metni noktayı yazar (`Kısaltma 337 binde.`). Kısaltma noktasına varmayan uyarı eşiği hiç çalışmayacağı için gösterilmez. Sayılar son model yanıtının giriş kullanımını gösterir, yazılmakta olan yanıtın canlı sözcük sayısını göstermez. Görünüm beş saniyede bir yoklanır ve tur bittiğinde yenilenir, ama bant yalnız değer değişince yeniden çizilir; böylece o sırada yapılan tıklamalar düşmez. Henüz ölçüm yoksa veya ölçüm okunamıyorsa hap gösterilmez. Sayaç herhangi bir model isteği göndermez.
 
 `HAFIZ_SAYAC_ESIKLER` ortam değişkeniyle virgülle ayrılmış uyarı eşikleri (örneğin `290000,350000`) ölçekte çentik olarak işaretlenir; yoksa renkler yalnız %80 ve %95'te değişir. Ölçüm bir süre yenilenemezse sayının başındaki `~` eski ölçümü gösterdiğini söyler. Kısaltmadan sonra sayaç önceki ve yeni boyutu yan yana gösterir; pakette geri yükleme kanıtı kaynağı olmadığı için yanındaki işaret `?` kalır.
 
@@ -177,7 +177,7 @@ Codex'te üç kanca çalışır:
 
 1. **PreCompact:** kısaltma başlamadan önce, Codex'in oturum kaydından (`sessions` altındaki `rollout-*.jsonl`) kullanıcının son mesajlarını sondan okuyup saklar. Codex'in kullanıcı adına eklediği metinler (`AGENTS.md`, `environment_context` vb.) atılır; görsel ve ek dosyalar kısa bir notla gösterilir; yanıt notlarında seçilen metin ile istek düz yazıya çevrilir. Açık beceri adlarını da toplar.
 2. **PostCompact:** kayıtta düz metin bir özet varsa son beş özeti arşivler.
-3. **SessionStart (yalnız `compact`):** saklanan mesajları ek bağlam olarak, en yenisi üstte olacak biçimde geri verir. Toplam en çok `parcaSayisi × parcaKarakter` (ilk değerle 28.500) karakterdir; sığmayan mesaj yarım basılmaz, tam listesi arşivdeki `son-mesajlar.md` dosyasında kalır.
+3. **SessionStart (yalnız `compact`):** saklanan mesajları ek bağlam olarak, en yenisi üstte olacak biçimde geri verir. Toplam en çok `parcaSayisi × parcaKarakter` (ilk değerle 28.500) karakterdir; sığmayan mesaj yarım basılmaz, tam listesi arşivdeki `son-mesajlar.md` dosyasında kalır. Sığmayan mesajlardaki karar ve düzeltme cümleleri (Türkçe ve İngilizce) sonda ayrı bir blokta birebir basılır. `hafiz-ayar.json` içindeki isteğe bağlı `ekSatir` (en çok 500 karakter) her geri basımın başına kalıcı bir hatırlatma satırı ekler.
 
 ### Kurulum
 

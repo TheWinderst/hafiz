@@ -54,10 +54,19 @@ test('sayaç: ayar, model penceresi, sıfır ve ölçülemeyen durumlar', () => 
 });
 
 test('sayaç: %80 ve %95 sınırları, aşımda dolu çubuk ve gerçek sayı', () => {
-  for (const [tokens, renk, temiz] of [[399999, 'subtle', false], [400000, 'warning', true], [474999, 'warning', true], [475000, 'error', true]]) {
+  for (const [tokens, renk, temiz] of [[399999, 'subtle', false], [400000, 'warning', true], [466999, 'warning', true], [467000, 'error', true]]) {
     assert.deepEqual([olcum({ tokens }, 500000).renk, olcum({ tokens }, 500000).temiz], [renk, temiz]);
   }
   assert.deepEqual(olcum({ tokens: 600000 }, 500000), { metin: '600k / 500k', yuzde: 100, renk: 'error', temiz: true });
+});
+
+test('sayaç: üst sınır 400 bin, kısaltma noktası ayardan 33 bin önce', () => {
+  for (const ayar of [370000, 400000, 403000, 433000]) assert.equal(olcum({ tokens: 122000 }, ayar).metin, '122k / 400k');
+  assert.equal(olcum({ tokens: 122000 }, 434000).metin, '122k / 434k');
+  assert.equal(olcum({ tokens: 200000 }, 370000).yuzde, 50);
+  for (const [tokens, renk, temiz] of [[295999, 'subtle', false], [296000, 'warning', true], [336999, 'warning', true], [337000, 'error', true]]) {
+    assert.deepEqual([olcum({ tokens }, 370000).renk, olcum({ tokens }, 370000).temiz], [renk, temiz]);
+  }
 });
 
 test('sayaç: tek sağ hap, tema rengi, alttaki mod ve anket korunur', async () => {
@@ -81,7 +90,7 @@ test('sayaç: tur sürerken de düğme vardır; %80 altında da tıklanır', asy
   let agac = await o.ciz(true);
   assert.ok(bul(agac, 'sayac'));
   assert.ok(bul(agac, 'temiz-yazi'));
-  assert.equal(bul(agac, 'sayac').props.label, 'Kısaltma 500 binde.');
+  assert.equal(bul(agac, 'sayac').props.label, 'Kısaltma 467 binde.');
   assert.equal(bul(agac, 'bekle'), undefined);
   o.tokens(100000);
   await o.timers[0].fn();

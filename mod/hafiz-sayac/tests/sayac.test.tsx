@@ -155,7 +155,7 @@ test('eşik renkleri ve ayar değişikliği yoklamada uygulanır', async ($, on)
   await oturumAc($, on)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    for (const [n, renk, temiz] of [[0, 'subtle', false], [399_999, 'subtle', false], [400_000, 'warning', true], [474_999, 'warning', true], [475_000, 'error', true], [600_000, 'error', true]] as const) {
+    for (const [n, renk, temiz] of [[0, 'subtle', false], [399_999, 'subtle', false], [400_000, 'warning', true], [466_999, 'warning', true], [467_000, 'error', true], [600_000, 'error', true]] as const) {
       tokens = n
       await clock.advance(5000)
       expect((await ui.find({ key: 'sayac-hap' }))?.props.borderColor).toBe(renk)

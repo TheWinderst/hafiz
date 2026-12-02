@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// PreCompact kancasi: compact BASLAMADAN once kullanicinin son mesajlarini birebir saklar ve
-// ozet talimatini basar (stdout compact ozet talimatina eklenir). Compact'i ASLA engellemez:
+// PreCompact kancasi: compact BASLAMADAN once kullanicinin son mesajlarini birebir, suren isin izini
+// (yapilacaklar, verilen isler, son adim) dokumden okuyup saklar ve ozet talimatini basar (stdout compact ozet talimatina eklenir). Compact'i ASLA engellemez:
 // her hatada talimati basip 0 ile cikar.
 import * as O from './compact-ortak.mjs';
 
@@ -22,7 +22,7 @@ try {
     process.exit(0);
   }
   const olay = O.olayAnahtari(d.yol);
-  const sonuc = O.topla(d.yol);
+  const sonuc = O.dokumTopla(d.yol);
   O.durumYaz(sid, g.trigger, sonuc, olay);
   O.temizlik(O.durumKok(), { haric: O.oturumAdi(sid) });
 } catch (e) {

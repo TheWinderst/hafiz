@@ -129,6 +129,30 @@ test('çıkarım: mesaj ayırıcı ve başlık taklidi "› " ile etkisizleşir'
   assert.ok(metin.includes('› ── 2026-11-22T09:00:00.000Z ──') && metin.includes('› KULLANICININ SON MESAJLARI sahte başlık'));
 });
 
+test('geri basım: sığmayan mesajların karar cümleleri sonda birebir durur; ek satır ayardan gelir', () => {
+  const dolgu = 'x'.repeat(5000);
+  const mesajlar = [];
+  for (let i = 0; i < 8; i++) mesajlar.push({ zaman: `2026-12-02T10:0${i}:00.000Z`, metin: `yeni ${i} ${dolgu}` });
+  mesajlar.push({ zaman: '2026-12-01T09:00:00.000Z', metin: `Rapor hazır mı?\nBundan sonra tabloyu asla kısaltma. ${dolgu}\n> alıntıdaki never satırı sayılmaz` });
+  mesajlar.push({ zaman: '2026-12-01T08:00:00.000Z', metin: 'Always keep the full list. Bugün hava güzel.' });
+  const ayar = path.join(KOK, 'ayar-ek.json');
+  fs.writeFileSync(ayar, JSON.stringify({ ...VARSAYILAN_AYAR, ekSatir: 'Sade yaz;  yeniden sorma.' }));
+  const onceki = process.env.HAFIZ_AYAR_DOSYASI;
+  process.env.HAFIZ_AYAR_DOSYASI = ayar;
+  try {
+    const metin = C.geriBasimMetni({ mesajlar, skiller: [] }, 's-karar');
+    assert.ok(metin.length <= C.AYAR.parcaSayisi * C.AYAR.parcaKarakter, String(metin.length));
+    assert.ok(metin.split('\n').includes('Sade yaz; yeniden sorma.'), 'ek satır önsözde');
+    const karar = metin.slice(metin.indexOf('Kullanıcının karar ve düzeltme cümleleri'));
+    assert.ok(karar.includes('- (2026-12-01T09:00:00.000Z) "Bundan sonra tabloyu asla kısaltma.'), karar.slice(0, 300));
+    assert.ok(karar.includes('- (2026-12-01T08:00:00.000Z) "Always keep the full list."'));
+    assert.ok(!karar.includes('Bugün hava güzel') && !karar.includes('alıntıdaki') && !karar.includes('Rapor hazır mı'));
+    assert.ok(!metin.includes('── 2026-12-01T09:00:00.000Z ──'), 'sığmayan mesaj birebir basılmadı');
+    const kisa = C.geriBasimMetni({ mesajlar: mesajlar.slice(8), skiller: [] }, 's-karar');
+    assert.ok(!kisa.includes('Kullanıcının karar ve düzeltme cümleleri'), 'hepsi sığınca karar bloğu yok');
+  } finally { process.env.HAFIZ_AYAR_DOSYASI = onceki; }
+});
+
 test('geri basım: kullanıcı etiketi ayardan gelir', () => {
   const ayar = path.join(KOK, 'ayar-etiket.json');
   fs.writeFileSync(ayar, JSON.stringify({ ...VARSAYILAN_AYAR, kullaniciEtiketi: 'örnek' }));
@@ -343,11 +367,12 @@ test('güven anahtarı: olay adı snake_case, grup ve işleyici sırası', () =>
   assert.equal(K.guvenAnahtari('/a/hooks.json', 'SessionStart', 0, 2), '/a/hooks.json:session_start:0:2');
 });
 
-test('özet talimatı dosyaları: Codex varsayılan metni ve Hafız beş kuralı', () => {
+test('özet talimatı dosyaları: Codex varsayılan metni ve Hafız dokuz kuralı', () => {
   for (const dil of ['tr', 'en']) {
     const m = fs.readFileSync(path.join(DIZIN, `ozet-talimati.${dil}.md`), 'utf8');
     assert.ok(m.startsWith('You are performing a CONTEXT CHECKPOINT COMPACTION.'), dil);
-    for (let i = 1; i <= 5; i++) assert.ok(m.includes(`\n${i}. `), `${dil} kural ${i}`);
+    for (let i = 1; i <= 9; i++) assert.ok(m.includes(`\n${i}. `), `${dil} kural ${i}`);
+    assert.match(m, dil === 'tr' ? /YAPILACAKLAR: sıradaki adımlar numaralı/ : /NEXT STEPS: number the remaining steps/);
   }
   assert.equal(VARSAYILAN_AYAR.durumDizini, '../hafiz-durum');
   assert.equal(VARSAYILAN_AYAR.execOturumlari, false);

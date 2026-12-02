@@ -62,7 +62,7 @@ function kolonda(d: any): number {
 }
 
 async function olcek(ui: any) {
-  return (await ui.findAll({ type: "Text", text: /^[▰▱│]+$/ })).map((d: any) => d.text).join("");
+  return (await ui.findAll({ type: "Text", text: /^[▰▱│┃]+$/ })).map((d: any) => d.text).join("");
 }
 
 async function metin(ui: any) { return (await ui.find({ key: "sayac" }))?.text ?? ""; }
@@ -82,15 +82,23 @@ for (const [ad, secenek, beklenen] of [
   });
 }
 
-for (const [ortam, beklenen] of [
-  ["290000,350000", [8, 10]], ["200000,100000,100000,-3,geçersiz", [3, 6]], [undefined, []],
+// Kısaltma, ayardaki pencereden 33 bin önce başlar; üst sınır 400 binde kalır.
+for (const [ortam, beklenen, ayar, kalin, ipucu] of [
+  ["290000,350000", [8, 10], 400_000, 11, "Uyarılar 290 binde ve 350 binde, kısaltma 367 binde."],
+  ["200000,100000,100000,-3,geçersiz", [3, 6], 400_000, 11, "Uyarılar 100 binde ve 200 binde, kısaltma 367 binde."],
+  [undefined, [], 400_000, 11, "Kısaltma 367 binde."],
+  ["290000,350000", [8], 370_000, 10, "Uyarı 290 binde, kısaltma 337 binde."],
+  ["290000,350000", [8, 10], 403_000, 11, "Uyarılar 290 binde ve 350 binde, kısaltma 370 binde."],
 ] as const) {
-  test(`HFZ-12 eşik işaretleri: ${beklenen.join(", ") || "yok"}`, async ($, on) => {
-    const o = kur($, on, { ortam });
+  test(`HFZ-12 eşik işaretleri: ${beklenen.join(", ") || "yok"} · ayar ${ayar / 1000} bin`, async ($, on) => {
+    const o = kur($, on, { ortam, ayar });
     o.olcum.tokens = 50_000;
     await o.basla();
     const ui = await o.ciz();
     expect([...await olcek(ui)].flatMap((x, i) => x === "│" ? [i] : [])).toEqual(beklenen);
+    expect([...await olcek(ui)].indexOf("┃")).toBe(kalin);
+    expect(await metin(ui)).toContain("50k / 400k");
+    expect((await ui.find({ key: "sayac" }))?.props.label).toBe(ipucu);
     await o.saat.advance(10_000);
     expect(o.okumalar.ortam).toBe(1);
     expect(o.okumalar.dosya).toBe(0);
@@ -123,7 +131,8 @@ test("HFZ-12 masaüstü: 48×4, iki tema, çentikler ve ipucu", async ($, on) =>
   const ui = await o.ciz(120, "desktop");
   const svg = await ui.find({ type: "Svg" });
   expect(svg?.props).toMatchObject({ width: 48, height: 4, isInteractive: true });
-  expect(svg?.props.source).toContain("<title>Uyarılar 290 binde ve 350 binde, kısaltma 400 binde.</title>");
+  expect(svg?.props.source).toContain("<title>Uyarılar 290 binde ve 350 binde, kısaltma 367 binde.</title>");
+  expect(svg?.props.source).toContain('class="c k" x="44" width="2" height="4"');
   expect(svg?.props.source).toContain('class="c" x="34"');
   expect(svg?.props.source).toContain('class="c" x="42"');
   expect(svg?.props.source).toContain("color-scheme: dark");

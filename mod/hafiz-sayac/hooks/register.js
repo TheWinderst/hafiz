@@ -2,6 +2,9 @@
 const YOKLAMA_MS = 5000;
 const SORU_MS = 8000;
 const SONUC_MS = 600_000;
+const UST_SINIR = 400000;
+// Otomatik kısaltma, ayardaki pencereden bu kadar önce başlar (belge: 1M pencerede yaklaşık 967 bin).
+const KISALTMA_PAYI = 33000;
 const AMBER = "#EF9F27";
 const KIRMIZI = "#E24B4A";
 const TEMA = "<style>:root,svg{color-scheme:light dark;background:transparent}</style>";
@@ -19,16 +22,22 @@ function esikleriAyikla(metin) {
   return [...new Set(sayilar)].sort((a, b) => a - b);
 }
 
-function esikIpucu(esikler, pencere) {
+// Kısaltma noktası ayardan gelir; 400 bini aşmadıkça gösterilen üst sınır 400 bindir.
+const kisaltmaNoktasi = (p) => Math.max(0, p - KISALTMA_PAYI);
+const ustSinir = (p) => kisaltmaNoktasi(p) <= UST_SINIR ? UST_SINIR : p;
+// Kısaltma noktasına varmayan uyarı hiç çalışmaz; gösterilmez.
+const gecerliEsikler = (liste, kisaltma) => liste.filter((esik) => esik < kisaltma);
+
+function esikIpucu(esikler, kisaltmaYeri) {
   const degerler = esikler.map((esik) => `${bin.format(esik / 1000)} binde`);
-  const kisaltma = `kısaltma ${bin.format(pencere / 1000)} binde.`;
-  if (!degerler.length) return `Kısaltma ${bin.format(pencere / 1000)} binde.`;
+  const kisaltma = `kısaltma ${bin.format(kisaltmaYeri / 1000)} binde.`;
+  if (!degerler.length) return `Kısaltma ${bin.format(kisaltmaYeri / 1000)} binde.`;
   if (degerler.length === 1) return `Uyarı ${degerler[0]}, ${kisaltma}`;
   return `Uyarılar ${degerler.slice(0, -1).join(", ")} ve ${degerler.at(-1)}, ${kisaltma}`;
 }
 
-function esikRengi(t, esikler) {
-  if (t >= esikler[1]) return "error";
+function esikRengi(t, esikler, kisaltma) {
+  if (t >= esikler[1] || t >= kisaltma) return "error";
   if (t >= esikler[0]) return "warning";
   return "subtle";
 }
@@ -37,10 +46,13 @@ function doluHucre(oran, adet) {
   return Math.round(Math.min(1, oran) * adet);
 }
 
-function bosHucreler(oran, esikler, pencere, adet) {
+function bosHucreler(oran, esikler, pencere, adet, kisaltma) {
   const dolu = doluHucre(oran, adet);
-  const cizgiler = esikler.map((esik) => Math.min(adet - 1, Math.floor(esik / pencere * adet)));
-  return Array.from({ length: adet - dolu }, (_, i) => cizgiler.includes(i + dolu) ? "│" : "▱").join("");
+  const yer = (deger) => Math.min(adet - 1, Math.floor(deger / pencere * adet));
+  const cizgiler = esikler.map(yer);
+  const kalin = pozitif(kisaltma) ? yer(kisaltma) : -1;
+  return Array.from({ length: adet - dolu }, (_, i) =>
+    i + dolu === kalin ? "┃" : cizgiler.includes(i + dolu) ? "│" : "▱").join("");
 }
 
 function sonucIpucu({ tetik, baslangic, bitis, ozet, sonra }) {
@@ -62,15 +74,18 @@ function sonucParcalari({ once, sonra, kanit }, dar) {
   return [...parcalar, [kk(sonra)], [dar ? ` ${isaret}` : kanit ? " ✓ son sözler" : " ? doğrulanmadı", true]];
 }
 
-function cubukSvg(oran, renk, esikler, pencere, ipucu, tema) {
+function cubukSvg(oran, renk, esikler, pencere, ipucu, tema, kisaltma) {
   const dolu = doluHucre(oran, 48);
   const dolgu = renk === "error" ? KIRMIZI : renk === "warning" ? AMBER : null;
   const stil = dolgu
     ? `.f{fill:${dolgu}}`
     : `.f{fill:#6b6b6b}@media (${KOYU_TEMA}){.f{fill:#a8a8a8}}`;
-  const cizgiler = [...new Set(esikler.map((esik) => Math.min(47, Math.floor(esik / pencere * 48))))];
+  const yer = (deger) => Math.min(47, Math.floor(deger / pencere * 48));
+  const kalin = pozitif(kisaltma) ? Math.min(46, yer(kisaltma)) : -1;
+  const cizgiler = [...new Set(esikler.map(yer))].filter((x) => x !== kalin && x !== kalin + 1);
   const centikler = cizgiler.filter((x) => x >= dolu)
-    .map((x) => `<rect class="c" x="${x}" width="1" height="4"/>`).join("");
+    .map((x) => `<rect class="c" x="${x}" width="1" height="4"/>`).join("") +
+    (kalin >= dolu ? `<rect class="c k" x="${kalin}" width="2" height="4"/>` : "");
   const baslik = ipucu.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="4" viewBox="0 0 48 4">${tema}` +
     `<title>${baslik}</title><style>${stil}.c{fill:#565656}@media (${KOYU_TEMA}){.c{fill:#bcbcbc}}</style>` +
@@ -83,10 +98,11 @@ export function olcum(context, ayar) {
   const tokens = context?.tokens;
   if (!pozitif(pencere) || !sayisal(tokens)) return null;
   const oran = tokens / pencere;
+  const ust = ustSinir(pencere);
   return {
-    metin: `${kk(tokens)} / ${kk(pencere)}`,
-    yuzde: Math.min(100, oran * 100),
-    renk: oran >= 0.95 ? "error" : oran >= 0.8 ? "warning" : "subtle",
+    metin: `${kk(tokens)} / ${kk(ust)}`,
+    yuzde: Math.min(100, tokens / ust * 100),
+    renk: oran >= 0.95 || tokens >= kisaltmaNoktasi(pencere) ? "error" : oran >= 0.8 ? "warning" : "subtle",
     temiz: oran >= 0.8,
   };
 }
@@ -95,8 +111,8 @@ function yenile($) { $.ui.invalidate("ui.render"); }
 
 function sayacImzasi(sayac) {
   if (!sayac) return "yok";
-  const { metin, renk, temiz, eski, pencere, oran } = sayac;
-  return `${metin}|${renk}|${temiz}|${eski}|${pencere}|${[6, 12, 48].map(n => doluHucre(oran, n))}`;
+  const { metin, renk, temiz, eski, pencere, oran, kisaltma } = sayac;
+  return `${metin}|${renk}|${temiz}|${eski}|${pencere}|${kisaltma}|${[6, 12, 48].map(n => doluHucre(oran, n))}`;
 }
 
 async function yokla($, d, sonucOlc = true) {
@@ -116,9 +132,11 @@ async function yokla($, d, sonucOlc = true) {
   const pencereDegisti = d.pencere !== pencere;
   d.pencere = pencere;
   const olculen = olcum({ tokens: t ?? onceki?.t, window: pencere });
+  const kisaltma = kisaltmaNoktasi(pencere);
+  const gecerli = gecerliEsikler(d.esikler, kisaltma);
   d.sayac = olculen ? {
-    ...olculen, pencere, t: t ?? onceki.t, oran: (t ?? onceki.t) / pencere, eski: t === null,
-    renk: d.esikler.length ? esikRengi(t ?? onceki.t, d.esikler) : olculen.renk,
+    ...olculen, pencere, kisaltma, t: t ?? onceki.t, oran: (t ?? onceki.t) / ustSinir(pencere), eski: t === null,
+    renk: gecerli.length ? esikRengi(t ?? onceki.t, gecerli, kisaltma) : olculen.renk,
   } : null;
   if (t !== null) d.sonTokens = t;
   if (pencereDegisti || sayacImzasi(d.sayac) !== sayacImzasi(onceki)) yenile($);
@@ -304,18 +322,20 @@ const genislik = (metin) => [...metin].length;
 
 function sayaciCiz($, e, d) {
   const { Box, Text, Button, Svg } = $.ui.resolve(e);
-  const { sayac, esikler } = d;
+  const { sayac } = d;
   const terminal = e.surface === "terminal";
   const kolon = Number(e.props.bodyColumns) || Number(e.viewport?.columns) || 80;
   const mesgul = d.sirada || d.kisaltiyor;
   const soru = d.soruyor && !mesgul;
   const sonuc = mesgul || soru ? null : d.sonuc;
-  const pencere = d.pencere;
-  const ipucu = esikIpucu(esikler, pencere) + (sayac?.eski ? " son ölçüm eski." : "");
+  const kisaltma = kisaltmaNoktasi(d.pencere);
+  const esikler = gecerliEsikler(d.esikler, kisaltma);
+  const pencere = ustSinir(d.pencere);
+  const ipucu = esikIpucu(esikler, kisaltma) + (sayac?.eski ? " son ölçüm eski." : "");
   const etiket = sonuc ? sonucIpucu(sonuc) : ipucu;
   const cubukTokens = sonuc ? sonuc.sonra ?? 0 : sayac?.t ?? 0;
-  const olcumRengi = olcum({ tokens: cubukTokens, window: pencere })?.renk ?? "subtle";
-  const cubukRengi = esikler.length ? esikRengi(cubukTokens, esikler) : olcumRengi;
+  const olcumRengi = olcum({ tokens: cubukTokens, window: d.pencere })?.renk ?? "subtle";
+  const cubukRengi = esikler.length ? esikRengi(cubukTokens, esikler, kisaltma) : olcumRengi;
 
   const yazi = (children, props = {}) => ({ el: Text({ ...props, children }), w: genislik(children) });
   const yanit = (key, label, onPress, dimColor) => ({
@@ -331,7 +351,7 @@ function sayaciCiz($, e, d) {
       if (adet) {
         const dolu = doluHucre(sayac.oran, adet);
         if (dolu) sayilar.push(yazi("▰".repeat(dolu), { key: "dolu", color: sayac.renk === "subtle" ? "text" : sayac.renk }));
-        const bos = bosHucreler(sayac.oran, esikler, pencere, adet);
+        const bos = bosHucreler(sayac.oran, esikler, pencere, adet, kisaltma);
         if (bos) sayilar.push(yazi(bos, { key: "bos", dimColor: true }));
         sayilar.push(yazi(" "));
       }
@@ -375,7 +395,7 @@ function sayaciCiz($, e, d) {
   } else {
     parcalar = parcala(0, true, false);
     if (pencere) parcalar.unshift({
-      el: Svg({ key: "cubuk", source: cubukSvg(cubukTokens / pencere, cubukRengi, esikler, pencere, etiket, TEMA),
+      el: Svg({ key: "cubuk", source: cubukSvg(cubukTokens / pencere, cubukRengi, esikler, pencere, etiket, TEMA, kisaltma),
         alt: etiket, width: 48, height: 4, isInteractive: true }),
     });
   }

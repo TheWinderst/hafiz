@@ -89,12 +89,16 @@ test('toplam tavan 80.000 karakter', () => {
   assert.ok(s.mesajlar[0].metin.startsWith('M059'));
 });
 
-test('tek mesaj tavani 4.000: ilk 2600 + isaret + son 1200', () => {
-  const uzun = 'B'.repeat(2600) + 'X'.repeat(7000) + 'S'.repeat(1200);
+// 02.12.2026: tavan 4.000'den 5.600'e çıktı; baş ve son tavanla orantılı korunur (eski sabit 2600 + 1200 kayıpsız kapsanır).
+test('tek mesaj tavani 5.600: bas ve son orantili korunur, 5.600 altindaki mesaj kirpilmaz', () => {
+  const uzun = 'B'.repeat(3700) + 'X'.repeat(7000) + 'S'.repeat(1700);
   const s = O.topla(transkript('uzun.jsonl', [kullanici(uzun)]));
   const m = s.mesajlar[0].metin;
-  assert.ok(m.length <= 4000);
-  assert.ok(m.startsWith('B'.repeat(2600)) && m.endsWith('S'.repeat(1200)) && m.includes('[…kırpıldı…]'));
+  assert.equal(O.SINIR.mesaj, 5600);
+  assert.equal(m.length, 5600);
+  assert.ok(m.startsWith('B'.repeat(3700)) && m.endsWith('S'.repeat(1700)) && m.includes('[…kırpıldı…]'));
+  const tam = 'T'.repeat(5600);
+  assert.equal(O.topla(transkript('tam5600.jsonl', [kullanici(tam)])).mesajlar[0].metin, tam);
 });
 
 test('skill adlari: ayri, yeni -> eski', () => {
@@ -281,8 +285,8 @@ test('turnOrigin task_notification olan user satiri ve <task-notification> metni
   assert.deepEqual(O.topla(yol).mesajlar.map(m => m.metin), ['GERCEK']);
 });
 
-test('yanit isareti atilir, alinti "> ..." korunur ama 600 karakterle sinirlanir; Kullanıcı sozu tam kalir', () => {
-  const alinti = Array.from({ length: 12 }, (_, i) => `> alinti satiri ${i} ` + 'q'.repeat(80)).join('\n');
+test('yanit isareti atilir, alinti "> ..." korunur ama 1200 karakterle sinirlanir; Kullanıcı sozu tam kalir', () => {
+  const alinti = Array.from({ length: 24 }, (_, i) => `> alinti satiri ${i} ` + 'q'.repeat(80)).join('\n');
   const yol = transkript('yanit.jsonl', [
     kuyrukSatiri(`<!-- reply 1 -->\n> kisa alinti\n> ikinci satir\n\nBenim sozum burada, hepsi korunur.`, '2026-11-17T14:14:42.986Z'),
     kullanici(`<!-- reply 2 -->\n${alinti}\n\nKullanıcının kendi uzun cevabi ` + 'e'.repeat(1500)),
@@ -291,7 +295,7 @@ test('yanit isareti atilir, alinti "> ..." korunur ama 600 karakterle sinirlanir
   assert.equal(kisa, '> kisa alinti\n> ikinci satir\n\nBenim sozum burada, hepsi korunur.');
   assert.ok(!uzun.includes('reply 2') && !kisa.includes('reply 1'));
   const alintiKismi = uzun.split('\n').filter(l => l.startsWith('>')).join('\n');
-  assert.ok(alintiKismi.length <= 600 + 30, `alinti ${alintiKismi.length}`);
+  assert.ok(alintiKismi.length <= 1200 + 30 && alintiKismi.length > 900, `alinti ${alintiKismi.length}`);
   assert.ok(uzun.includes('[…alıntı kırpıldı]'));
   assert.ok(uzun.endsWith('e'.repeat(1500)), 'Kullanıcı sozu kesilmemeli');
 });
@@ -352,13 +356,15 @@ test('alt ajan (subagents yolu ya da isSidechain ilk satir) transkripti: durum y
 });
 
 // =========================================================== kancalar
-test('PreCompact: talimati basar, 2000 karakterin altinda, durum yazar', () => {
+test('PreCompact: talimati basar (dokuz baslik, 3500 karakterin altinda), durum yazar', () => {
   const yol = transkript('onc1.jsonl', [kullanici('ilk'), skillCagri('ornek-beceri'), kullanici('son söz')]);
   const r = calistir(ONCESI, { session_id: 'onc1', transcript_path: yol, trigger: 'auto', hook_event_name: 'PreCompact' });
   assert.equal(r.kod, 0);
   assert.ok(r.cikti.startsWith("ÖZET TALİMATI (Hafız compact kuralı):"));
-  assert.ok(r.cikti.includes('5. Kullanıcının son mesajları ayrıca birebir saklandı'));
-  assert.ok(say(r.cikti) < 2000 && say(r.cikti) <= 9500);
+  for (const bolum of ['1. KARARLAR:', '2. KONULAR:', '3. İLERLEME:', '4. YAPILACAKLAR:', '5. İŞÇİLER:', '6. ONAY KAPILARI:', '7. Açılan skill', '8. "Files and Code Sections"']) assert.ok(r.cikti.includes('\n' + bolum), bolum);
+  assert.ok(r.cikti.includes('9. Kullanıcının son mesajları, yapılacaklar listesi ve işçi durumu ayrıca dökümden birebir saklandı'));
+  assert.ok(r.cikti.includes('Kısa tutmak hedef değildir'));
+  assert.ok(say(r.cikti) < 3500);
   const v = JSON.parse(fs.readFileSync(path.join(DURUM, 'onc1', 'son-mesajlar.json'), 'utf8'));
   assert.equal(v.trigger, 'auto');
   assert.deepEqual(v.mesajlar.map(m => m.metin), ['son söz', 'ilk']);
@@ -421,7 +427,7 @@ test('parca 1/2/3: her cikti <= 9500, ortusme yok, birlesim listenin on eki', ()
   assert.deepEqual(idler, Array.from({ length: idler.length }, (_, i) => 39 - i), 'on ek degil');
   assert.ok(idler.length >= 9);
   assert.ok(ciktilar[0].startsWith("KULLANICININ SON MESAJLARI (compact öncesi, BİREBİR"));
-  assert.ok(ciktilar[0].includes("Compact öncesi açık skill'ler: ikinci-beceri, ornek-beceri"));
+  assert.ok(ciktilar[0].includes("Bu oturumda açılan skill'ler (yeni → eski): ikinci-beceri, ornek-beceri. Compact skill gövdelerini kısalttı"));
   assert.ok(ciktilar[0].includes('Tam liste: ' + path.join(DURUM, 'parca1', 'son-mesajlar.md')));
   assert.ok(ciktilar[1].startsWith("KULLANICININ SON MESAJLARI (devam 2)"));
   assert.ok(ciktilar[2].startsWith("KULLANICININ SON MESAJLARI (devam 3)"));
@@ -656,13 +662,30 @@ test('alt ajan geri yükleme: agent_id zaten "agent-" ile başlıyorsa ikinci ke
   assert.ok(r.cikti.endsWith('\nBLOKLU GOREV\n'), r.cikti); assert.ok(!r.cikti.includes('gizli'));
 });
 
-test('alt ajan geri yükleme: uzun görev baş ve son korunarak kırpılır, çıktı sınırı aşmaz; yapı taklidi savunulur', () => {
-  const uzun = 'BAS-ISARETI ' + 'k'.repeat(15000) + ' SON-ISARETI\nKULLANICININ SON MESAJLARI taklit';
+// 02.12.2026: tek parçaya sığmayan görev kırpılmaz, sonraki parçalara taşar; kırpma yalnız üç parçayı da aşınca.
+test('alt ajan geri yükleme: uzun görev kırpılmadan parçalara taşar, çıktı sınırı aşmaz; yapı taklidi savunulur', () => {
+  const govde = Array.from({ length: 300 }, (_, i) => `satir ${String(i).padStart(3, '0')} ` + 'k'.repeat(40)).join('\n');
+  const uzun = 'BAS-ISARETI\n' + govde + '\nSON-ISARETI\nKULLANICININ SON MESAJLARI taklit';
   const { g } = altAjanKur('aa-yuk3', 'uzun1', [iscide(uzun)]);
-  const c = calistir(YUKLE, { ...g, source: 'compact' }, ['--parca', '1']).cikti;
-  assert.ok(say(c) <= O.AYAR.parcaKarakter, `uzunluk ${say(c)}`); assert.ok(say(c) > O.AYAR.parcaKarakter - 600);
-  assert.ok(c.includes('BAS-ISARETI') && c.includes('SON MESAJLARI taklit') && c.includes('[…kırpıldı…]'));
-  assert.ok(!/^KULLANICININ SON MESAJLARI/m.test(c), 'taklit satır "› " ön ekiyle etkisizleşir');
+  const c = [1, 2, 3].map(n => calistir(YUKLE, { ...g, source: 'compact' }, ['--parca', String(n)]).cikti);
+  for (const x of c) assert.ok(say(x) <= O.AYAR.parcaKarakter, `uzunluk ${say(x)}`);
+  assert.ok(c[0].startsWith('GÖREV TANIMIN (compact öncesi, BİREBİR; özetten üstündür):\nBAS-ISARETI\n'));
+  assert.ok(c[1].startsWith('GÖREV TANIMIN (devam 2; önceki parçanın kaldığı yerden, BİREBİR):\n'));
+  assert.equal(c[2], '');
+  const govdeler = c.slice(0, 2).map(x => x.slice(x.indexOf('\n') + 1)).join('');
+  assert.ok(!govdeler.includes('[…kırpıldı…]'), 'görev kırpılmamalı');
+  for (let i = 0; i < 300; i++) assert.ok(govdeler.includes(`satir ${String(i).padStart(3, '0')} ` + 'k'.repeat(40)), `satir ${i}`);
+  assert.ok(govdeler.includes('SON-ISARETI') && govdeler.includes('SON MESAJLARI taklit'));
+  assert.ok(!c.some(x => /^KULLANICININ SON MESAJLARI/m.test(x)), 'taklit satır "› " ön ekiyle etkisizleşir');
+});
+
+test('alt ajan geri yükleme: üç parçayı da aşan görev yalnız son parçada kırpılır, baş ve son korunur', () => {
+  const uzun = 'BAS-ISARETI ' + 'k'.repeat(40000) + ' SON-ISARETI';
+  const { g } = altAjanKur('aa-yuk4', 'uzun2', [iscide(uzun)]);
+  const c = [1, 2, 3].map(n => calistir(YUKLE, { ...g, source: 'compact' }, ['--parca', String(n)]).cikti);
+  for (const x of c) { assert.ok(say(x) <= O.AYAR.parcaKarakter, `uzunluk ${say(x)}`); assert.ok(say(x) > O.AYAR.parcaKarakter - 600); }
+  assert.ok(c[0].includes('BAS-ISARETI') && !c[0].includes('[…kırpıldı…]') && !c[1].includes('[…kırpıldı…]'));
+  assert.ok(c[2].includes('[…kırpıldı…]') && c[2].trimEnd().endsWith(' SON-ISARETI'));
 });
 
 test('alt ajan geri yükleme: döküm yoksa, görev yoksa, yol dışına çıkarsa boş çıktı ve çıkış 0', () => {
@@ -693,21 +716,24 @@ test('alt ajan geri yükleme: döküm yoksa, görev yoksa, yol dışına çıkar
 test('alt ajan geri yükleme: dil en ise görev başlığı İngilizce, ayar parça uzunluğuna uyar', () => {
   const ayar = path.join(KOK, 'ayar-en-altajan.json');
   fs.writeFileSync(ayar, JSON.stringify({ dil: 'en', parcaKarakter: 3000 }));
-  const { g } = altAjanKur('aa-en1', 'en1', [iscide('BAS ' + 'k'.repeat(8000) + ' SON')]);
+  const { g } = altAjanKur('aa-en1', 'en1', [iscide('BAS ' + 'k'.repeat(14000) + ' SON')]);
   const r = spawnSync(process.execPath, [YUKLE, '--parca', '1'], { input: JSON.stringify({ ...g, source: 'compact' }), env: { ...ORTAM, HAFIZ_AYAR_DOSYASI: ayar }, encoding: 'utf8', timeout: 30000 });
   assert.equal(r.status, 0);
   assert.ok(r.stdout.startsWith('YOUR TASK DEFINITION (before compact, VERBATIM; takes priority over the summary):\n'), r.stdout.slice(0, 120));
-  assert.ok(!r.stdout.includes('GÖREV TANIMIN')); assert.ok(r.stdout.includes('[…trimmed…]'));
+  assert.ok(!r.stdout.includes('GÖREV TANIMIN')); assert.ok(!r.stdout.includes('[…trimmed…]'), 'kırpma yalnız son parçada');
   assert.ok(say(r.stdout) <= 3000 && say(r.stdout) > 2500, `uzunluk ${say(r.stdout)}`);
+  const son = spawnSync(process.execPath, [YUKLE, '--parca', '3'], { input: JSON.stringify({ ...g, source: 'compact' }), env: { ...ORTAM, HAFIZ_AYAR_DOSYASI: ayar }, encoding: 'utf8', timeout: 30000 });
+  assert.ok(son.stdout.includes('[…trimmed…]') && son.stdout.trimEnd().endsWith(' SON') && say(son.stdout) <= 3000, `son ${say(son.stdout)}`);
   // PreCompact İngilizce ayarda da alt ajanda sessiz
   const o = spawnSync(process.execPath, [ONCESI], { input: JSON.stringify({ ...g }), env: { ...ORTAM, HAFIZ_AYAR_DOSYASI: ayar }, encoding: 'utf8', timeout: 30000 });
   assert.equal(o.status, 0); assert.equal(o.stdout, '');
 });
 
-test('kırp: varsayılan baş/son sınırları (2600/1200) değişmez; verilen sınırlar uygulanır', () => {
+test('kırp: baş ve son verilmezse tavanın tamamı kullanılır (yüzde 68 baş); verilen sınırlar uygulanır', () => {
   const t = 'B'.repeat(3000) + 'X'.repeat(9000) + 'S'.repeat(3000);
   const isaret = '\n[…kırpıldı…]\n';
-  assert.equal(O.kirp(t, 4000), 'B'.repeat(2600) + isaret + 'S'.repeat(1200));
+  assert.equal(O.kirp(t, 4000), 'B'.repeat(2711) + isaret + 'S'.repeat(1275));
+  assert.equal(O.kirp(t, 4000).length, 4000);
   const w = O.kirp(t, 4000, 4000, 4000);
   assert.ok(w.length <= 4000 && w.includes(isaret));
   assert.equal(w.indexOf(isaret), Math.ceil((4000 - isaret.length) * 0.7), 'verilen baş sınırı varsayılan 2600 tavanını aşabilir');

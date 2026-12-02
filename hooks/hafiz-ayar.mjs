@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const AYAR_YOLU = fileURLToPath(new URL('./hafiz-ayar.json', import.meta.url));
 const VARSAYILAN = {
   durumDizini: '~/.claude/hafiz-durum', saklamaGunu: 7, boyutMB: 50,
-  toplamKarakter: 80000, mesajKarakter: 4000, parcaSayisi: 3,
+  toplamKarakter: 80000, mesajKarakter: 5600, parcaSayisi: 3,
   parcaKarakter: 9500, ozetSayisi: 5, dil: 'tr'
 };
 const sayi = (n, fallback, min, max) =>
@@ -22,7 +22,10 @@ export function ayarOku(yol = process.env.HAFIZ_AYAR_DOSYASI || AYAR_YOLU) {
   a.boyutMB = sayi(v.boyutMB, a.boyutMB, 1, 1024);
   a.toplamKarakter = sayi(v.toplamKarakter, a.toplamKarakter, 1, 1000000);
   const ilkPay = Math.min(1500, Math.floor(a.parcaKarakter / 3));
-  const mesajMax = a.parcaKarakter - 200 - ilkPay - 200;
+  // Son parçanın sonunda süren işin izi durur; tek mesaj o parçaya da sığmalı.
+  a.izKarakter = Math.min(3600, Math.floor((a.parcaKarakter - 200) * 0.4));
+  const mesajMax = Math.max(100, Math.min(a.parcaKarakter - 200 - ilkPay - 200,
+    a.parcaKarakter - 200 - a.izKarakter - 100 - (a.parcaSayisi === 1 ? ilkPay : 0)));
   a.mesajKarakter = Math.min(sayi(v.mesajKarakter, a.mesajKarakter, 100, mesajMax), a.toplamKarakter);
   a.ozetSayisi = sayi(v.ozetSayisi, a.ozetSayisi, 1, 100);
   a.dil = v.dil === 'en' ? 'en' : 'tr';

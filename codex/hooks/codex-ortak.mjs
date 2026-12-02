@@ -26,7 +26,8 @@ export function codexAyar() {
     if (a && typeof a === 'object' && !Array.isArray(a)) v = a;
   } catch {}
   const etiket = typeof v.kullaniciEtiketi === 'string' ? v.kullaniciEtiketi.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
-  return { kullaniciEtiketi: etiket || null, execOturumlari: v.execOturumlari === true };
+  const ek = typeof v.ekSatir === 'string' ? v.ekSatir.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+  return { kullaniciEtiketi: etiket || null, execOturumlari: v.execOturumlari === true, ekSatir: ek };
 }
 
 // ---------------------------------------------------------------- stdout
@@ -317,6 +318,8 @@ export function onsoz(veri, sid) {
       if (ad.length > cap) { ad = ad.slice(0, cap); ad = ad.slice(0, Math.max(ad.lastIndexOf(', '), 0)) + ', …'; }
       satirlar.push(yazi(`Compact öncesi açık skill'ler: ${ad} — işe devam etmeden önce her birinin SKILL.md dosyasını yeniden oku.`, `Skills open before compact: ${ad} — re-read each SKILL.md file before continuing.`));
     }
+    const ek = codexAyar().ekSatir;
+    if (ek) satirlar.push(ek);
     if (yol.length) satirlar.push(yol.join('; '));
     return satirlar.join('\n') + '\n\n';
   };
@@ -324,17 +327,37 @@ export function onsoz(veri, sid) {
   while (s.length > SINIR.parca1Ayrilan && cap > 0) { cap -= 100; s = kur(); }
   return s;
 }
+// Birebir basılamayan mesajlardaki karar ve düzeltme cümleleri (yeni -> eski); mesaj başına en çok 3 cümle.
+const KARAR_PAYI = 2400;
+function kararBlogu(mesajlar, tavan) {
+  const satirlar = []; const gorulen = new Set(); let uzunluk = O.metinler.izKarar.length + 2;
+  for (const m of mesajlar) {
+    for (const c of O.kararCumleleri(m.metin).slice(0, 3)) {
+      const anahtar = c.toLocaleLowerCase('tr');
+      if (gorulen.has(anahtar)) continue;
+      const satir = `- (${m.zaman || '?'}) "${yapiSavun(c)}"`;
+      if (uzunluk + satir.length + 1 > tavan) return satirlar;
+      gorulen.add(anahtar); satirlar.push(satir); uzunluk += satir.length + 1;
+    }
+  }
+  return satirlar;
+}
 // Önsöz + yeni -> eski mesaj blokları; toplam KESİN tavan parcaSayisi x parcaKarakter harf.
-// Sığmayan blok kesilip yarım basılmaz, dışarıda kalır.
+// Sığmayan blok kesilip yarım basılmaz; dışarıda kalan mesajların karar cümleleri sona eklenir.
 export function geriBasimMetni(veri, sid) {
   const tavan = AYAR.parcaSayisi * AYAR.parcaKarakter;
   if (!veri || (!veri.mesajlar?.length && !veri.skiller?.length)) return '';
-  let metin = onsoz(veri, sid); let sigan = 0;
-  for (const m of veri.mesajlar || []) {
-    const b = mesajBlogu({ zaman: m.zaman, metin: yapiSavun(m.metin) });
-    if (metin.length + b.length > tavan) break;
-    metin += b; sigan++;
+  const bas = onsoz(veri, sid);
+  const bloklar = (veri.mesajlar || []).map(m => mesajBlogu({ zaman: m.zaman, metin: yapiSavun(m.metin) }));
+  const sigdir = sinir => { let n = 0; let u = bas.length; while (n < bloklar.length && u + bloklar[n].length <= sinir) u += bloklar[n++].length; return n; };
+  let sigan = sigdir(tavan); let karar = [];
+  if (sigan < bloklar.length) {
+    const dar = sigdir(tavan - Math.min(KARAR_PAYI, Math.floor(tavan / 5)));
+    const aday = kararBlogu(veri.mesajlar.slice(dar), Math.min(KARAR_PAYI, Math.floor(tavan / 5)));
+    if (aday.length) { sigan = dar; karar = aday; }
   }
-  if (!sigan && !veri.skiller?.length) return '';
+  if (!sigan && !veri.skiller?.length && !karar.length) return '';
+  let metin = bas + bloklar.slice(0, sigan).join('');
+  if (karar.length) metin = `${metin.trimEnd()}\n\n${O.metinler.izKarar}\n${karar.join('\n')}`;
   return kesinSinirla(metin.trimEnd(), tavan);
 }
