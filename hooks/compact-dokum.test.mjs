@@ -16,7 +16,7 @@ function kur(t) {
   t.after(() => fs.rmSync(kok, { recursive: true, force: true }));
   const projeler = path.join(kok, 'projeler');
   const durum = path.join(kok, 'durum');
-  const env = { PATH: process.env.PATH, HOME: kok, HAFIZ_DURUM_DIZIN: durum, HAFIZ_PROJELER_DIZIN: projeler };
+  const env = { PATH: process.env.PATH, HOME: kok, USERPROFILE: kok, HAFIZ_DURUM_DIZIN: durum, HAFIZ_PROJELER_DIZIN: projeler };
   const dosya = (ad, satirlar, klasor = path.join(projeler, 'p')) => {
     fs.mkdirSync(klasor, { recursive: true });
     const yol = path.join(klasor, ad);

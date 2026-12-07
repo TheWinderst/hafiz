@@ -15,7 +15,7 @@ Bu paket, kişiye ait notlar, hesaplar veya ayrı bir hafıza sistemi içermez. 
 
 ## Kurulum
 
-Bilgisayarınızda **Node.js 22 veya üstü** ve Claude Code bulunmalı. Ek paket indirmeniz gerekmez. macOS ve Linux içindir; Windows'ta Linux ortamı kullanılabilir.
+Bilgisayarınızda **Node.js 22 veya üstü** ve Claude Code bulunmalı. Ek paket indirmeniz gerekmez. macOS ve Linux içindir. Windows 11'de de denendi: kurulum, kaldırma ve gerçek bir sıkıştırma çalıştı. Windows'ta **Git for Windows** kurulu olmalı, çünkü kanca komutları Git Bash ile çalışır (PowerShell ya da cmd ile çalışmaz). Kurucu Windows'ta ev klasörünü `USERPROFILE`'dan alır; nvm-windows ya da Volta gibi bir sürüm yöneticisi kullanıyorsanız kurulumdan önce `HAFIZ_NODE` ile kalıcı `node.exe` yolunu verin. Codex ayağı Windows'ta yalnız deneme klasöründe sınandı, gerçek Codex içinde denenmedi.
 
 İndirdiğiniz Hafız klasöründe bir terminal açıp tek komutu çalıştırın:
 
@@ -145,7 +145,7 @@ Sayı her dolulukta tıklanabilir. %80'den itibaren sayının yanında **Temiz c
 İndirdiğiniz Hafız klasöründe terminal açın. Mod belgesinin yerel eklenti kataloğu yöntemiyle:
 
 ```sh
-claude plugin marketplace add .
+claude plugin marketplace add ./
 claude plugin install hafiz-sayac@hafiz --scope user
 ```
 
@@ -201,10 +201,10 @@ Mod yalnız bu bilgiyi Claude Code'un kendi konuşma kaydında tutar. Kendi baş
 
 ### İz modunu kurma
 
-Sayaçla aynı yerel katalogdan kurulur; ana paketin `node install.mjs` kurucusu bu modu kurmaz. İşlev kancaları mod API'sini destekleyen bir Claude Code sürümü gerekir. İndirdiğiniz Hafız klasöründe:
+Sayaçla aynı yerel katalogdan kurulur; ana paketin `node install.mjs` kurucusu bu modu kurmaz. İşlev kancaları mod API'sini destekleyen bir Claude Code sürümü gerekir (2.1.336 ile sınandı; 2.1.330'da modun bir sınaması geçmiyor). İndirdiğiniz Hafız klasöründe:
 
 ```sh
-claude plugin marketplace add .
+claude plugin marketplace add ./
 claude plugin install hafiz-iz@hafiz --scope user
 ```
 

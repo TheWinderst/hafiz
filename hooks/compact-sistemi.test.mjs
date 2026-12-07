@@ -307,13 +307,14 @@ test('durum klasoru 0700, dosyalar 0600', () => {
   const r = calistir(ONCESI, { session_id: 'izin1', transcript_path: yol, trigger: 'auto' });
   assert.equal(r.kod, 0);
   const mod = p => fs.statSync(p).mode & 0o777;
-  assert.equal(mod(DURUM), 0o700);
-  assert.equal(mod(path.join(DURUM, 'izin1')), 0o700);
-  assert.equal(mod(path.join(DURUM, 'izin1', 'son-mesajlar.json')), 0o600);
-  assert.equal(mod(path.join(DURUM, 'izin1', 'son-mesajlar.md')), 0o600);
+  const kipEsit = (g, b) => process.platform === 'win32' || assert.equal(g, b);
+  kipEsit(mod(DURUM), 0o700);
+  kipEsit(mod(path.join(DURUM, 'izin1')), 0o700);
+  kipEsit(mod(path.join(DURUM, 'izin1', 'son-mesajlar.json')), 0o600);
+  kipEsit(mod(path.join(DURUM, 'izin1', 'son-mesajlar.md')), 0o600);
   calistir(KAYDET, { session_id: 'izin1', transcript_path: yol, trigger: 'auto', compact_summary: 'ozet' });
   const oz = fs.readdirSync(path.join(DURUM, 'izin1')).find(a => a.startsWith('ozet-'));
-  assert.equal(mod(path.join(DURUM, 'izin1', oz)), 0o600);
+  kipEsit(mod(path.join(DURUM, 'izin1', oz)), 0o600);
   // durum baska yere yazilmaz
   assert.ok(!fs.existsSync(path.join(os.homedir(), '.claude', 'hafiz-durum', 'izin1')));
 });

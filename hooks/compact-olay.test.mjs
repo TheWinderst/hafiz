@@ -19,7 +19,7 @@ function kur(t, dil) {
   const durum = path.join(home, 'durum');
   const yol = path.join(projeler, 'p', SID + '.jsonl');
   fs.mkdirSync(path.dirname(yol), { recursive: true });
-  const env = { PATH: process.env.PATH, HOME: home, HAFIZ_DURUM_DIZIN: durum, HAFIZ_PROJELER_DIZIN: projeler };
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, HAFIZ_DURUM_DIZIN: durum, HAFIZ_PROJELER_DIZIN: projeler };
   if (dil) {
     env.HAFIZ_AYAR_DOSYASI = path.join(home, 'ayar.json');
     fs.writeFileSync(env.HAFIZ_AYAR_DOSYASI, JSON.stringify({ dil }));

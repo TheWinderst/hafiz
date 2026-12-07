@@ -19,7 +19,7 @@ function ortam(t) {
   for (const ad of ['compact-ortak.mjs', 'hafiz-ayar.mjs', 'compact-oncesi.mjs', 'compact-geri-yukle.mjs']) {
     fs.copyFileSync(path.join(DIZIN, ad), path.join(yerel, ad));
   }
-  const env = { PATH: process.env.PATH, HOME: home, HAFIZ_DURUM_DIZIN: durum, HAFIZ_PROJELER_DIZIN: projeler };
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, HAFIZ_DURUM_DIZIN: durum, HAFIZ_PROJELER_DIZIN: projeler };
   function kancalar(projeKoku, content) {
     const yol = path.join(projeKoku, 'p', SID + '.jsonl');
     fs.mkdirSync(path.dirname(yol), { recursive: true });

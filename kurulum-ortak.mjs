@@ -40,14 +40,16 @@ const SURUMLU = [
   /\/\.volta\/tools\/image\/node\/[^/]+\//, /\/\.asdf\/installs\/nodejs\/[^/]+\//, /\/mise\/installs\/node\/[^/]+\//,
   /\/versions\/node\/v?\d+\.\d+\.\d+[^/]*\//, /\/v?\d+\.\d+\.\d+[^/]*\/(?:installation\/)?bin\/node$/
 ];
-const surumluMu = yol => SURUMLU.some(r => r.test(yol));
+// Windows yolları ters eğik çizgi taşır: eşleştirmeler yalnız normalleştirilmiş (düz eğik çizgili) kopyada yapılır.
+const duz = yol => String(yol).replace(/\\/g, '/');
+const surumluMu = yol => SURUMLU.some(r => r.test(duz(yol)));
 const gercekYol = yol => { try { return fs.realpathSync(yol); } catch { return null; } };
 export function nodeBilgi(calisan = process.execPath, ortam = process.env, ev = os.homedir()) {
   if (ortam.HAFIZ_NODE) return { yol: ortam.HAFIZ_NODE, kalici: true, uyari: null };
   const gercek = gercekYol(calisan) || calisan;
   if (!surumluMu(calisan) && !surumluMu(gercek)) return { yol: calisan, kalici: true, uyari: null };
   const adaylar = [];
-  const cellar = /^(.*)\/Cellar\/node(?:@[^/]+)?\/[^/]+\/bin\/node$/.exec(gercek);
+  const cellar = /^(.*)\/Cellar\/node(?:@[^/]+)?\/[^/]+\/bin\/node$/.exec(duz(gercek));
   if (cellar) adaylar.push(path.join(cellar[1], 'bin', 'node'));
   adaylar.push('/opt/homebrew/bin/node', '/usr/local/bin/node', '/home/linuxbrew/.linuxbrew/bin/node');
   for (const d of String(ortam.PATH || '').split(path.delimiter)) if (d && path.isAbsolute(d)) adaylar.push(path.join(d, 'node'));
@@ -66,7 +68,7 @@ export function nodeBilgi(calisan = process.execPath, ortam = process.env, ev = 
     [path.join(ev, '.local', 'share', 'mise', 'shims', 'node'), '/mise/installs/']
   ];
   for (const [shim, iz] of shimler) {
-    if (gercek.includes(iz) && fs.existsSync(shim)) return { yol: shim, kalici: true, uyari: null };
+    if (duz(gercek).includes(iz) && fs.existsSync(shim)) return { yol: shim, kalici: true, uyari: null };
   }
   return { yol: calisan, kalici: false, uyari: `Node sürüme bağlı bir yolda (${calisan}); aynı ikiliye giden kalıcı bir yol bulunamadı. Node güncellenince kurulumu yeniden çalıştırın (ya da HAFIZ_NODE ile kalıcı yolu verin).` };
 }

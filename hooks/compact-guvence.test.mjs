@@ -175,6 +175,8 @@ test('maskeleme (H2): iç içe JSON (ters eğik çizgili tırnaklar) gizlenir', 
 });
 
 test('maskeleme (H3): 8192 karaktere kadar tırnaklı değer gizlenir; kötü niyetli 1 MB girdide 60 ms altı', () => {
+  // Tek başına ölçüm: Mac 15-20 ms, Windows PC 20-35 ms; paralel testlerde Windows'ta 60 ms'yi aşabildi. Amaç üstel takılmayı yakalamaktır.
+  const SINIR = process.platform === 'win32' ? 150 : 60;
   for (const n of [301, 2000, 8192]) {
     const g = O.sirMaskele(`password="${'y'.repeat(n)}" sonra`, true);
     assert.equal(g, 'password=[gizlendi:parola] sonra', `${n} karakter`);
@@ -186,10 +188,16 @@ test('maskeleme (H3): 8192 karaktere kadar tırnaklı değer gizlenir; kötü ni
     'artan kaçış': Array.from({ length: 1400 }, (_, i) => 'password=' + '\\'.repeat(i + 1) + '"').join('')
   };
   for (const [ad, g] of Object.entries(kotu)) {
-    const t0 = process.hrtime.bigint();
-    O.sirMaskele(g, true);
-    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-    assert.ok(ms <= 60, `${ad}: ${ms.toFixed(0)} ms`);
+    // Duvar saati yerine işlemci süresi ölçülür ve en iyi üç denemeye bakılır: testler paralel koşarken (özellikle
+    // az çekirdekli Windows makinelerinde) zamanlayıcı beklemesi sınırı yapay olarak aşıyordu; üstel takılma yine yakalanır.
+    let ms = Infinity;
+    for (let k = 0; k < 3 && ms > 60; k++) {
+      const c0 = process.cpuUsage();
+      O.sirMaskele(g, true);
+      const c = process.cpuUsage(c0);
+      ms = Math.min(ms, (c.user + c.system) / 1000);
+    }
+    assert.ok(ms <= SINIR, `${ad}: ${ms.toFixed(0)} ms`);
   }
 });
 

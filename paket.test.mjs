@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { ayarOku } from './hooks/hafiz-ayar.mjs';
 import { kancaListesi } from './kurulum-ortak.mjs';
@@ -15,7 +15,7 @@ function ortam(ad) {
   const home = path.join(TMP, ad);
   const claude = path.join(home, '.claude');
   fs.mkdirSync(claude, { recursive: true });
-  const env = { ...process.env, HOME: home, HAFIZ_DURUM_DIZIN: path.join(claude, 'hafiz-durum'), HAFIZ_PROJELER_DIZIN: path.join(claude, 'projects') };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, HAFIZ_DURUM_DIZIN: path.join(claude, 'hafiz-durum'), HAFIZ_PROJELER_DIZIN: path.join(claude, 'projects') };
   delete env.HAFIZ_AYAR_DOSYASI; delete env.HAFIZ_TEST;
   return { home, claude, env, settings: path.join(claude, 'settings.json'), hedef: path.join(claude, 'hafiz') };
 }
@@ -25,6 +25,8 @@ function kos(o, betik, args = [], input) {
   return r;
 }
 const oku = p => JSON.parse(fs.readFileSync(p, 'utf8'));
+// Windows POSIX kip bitlerini taşımaz: kip denetimleri orada atlanır.
+const kipEsit = (g, b, m) => process.platform === 'win32' || assert.equal(g, b, m);
 const kayitSay = s => Object.values(s.hooks || {}).flatMap(l => l.flatMap(g => g.hooks)).length;
 const diger = {
   theme: 'dark', env: { KEEP_THIS: '1' }, autoCompactWindow: 123456,
@@ -50,9 +52,9 @@ test('kurulum: var olan kancalar korunur, yedek birebir ve özel izinli, tekrar 
   const yedekler = fs.readdirSync(o.claude).filter(n => n.startsWith('settings.json.hafiz-yedek-'));
   assert.equal(yedekler.length, 1);
   assert.equal(fs.readFileSync(path.join(o.claude, yedekler[0]), 'utf8'), ham);
-  assert.equal(fs.statSync(path.join(o.claude, yedekler[0])).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(o.settings).mode & 0o777, kip0, 'settings.json kipi korunur');
-  assert.equal(fs.statSync(o.hedef).mode & 0o777, 0o700);
+  kipEsit(fs.statSync(path.join(o.claude, yedekler[0])).mode & 0o777, 0o600);
+  kipEsit(fs.statSync(o.settings).mode & 0o777, kip0, 'settings.json kipi korunur');
+  kipEsit(fs.statSync(o.hedef).mode & 0o777, 0o700);
   assert.ok(!fs.existsSync(path.join(o.hedef, 'compact-sistemi.test.mjs')));
   const onceki = fs.readFileSync(o.settings, 'utf8');
   r = kos(o, 'install.mjs', ['--pencere', '500000']); assert.equal(r.status, 0, r.stderr);
@@ -220,13 +222,17 @@ test('özel durum konumu: yeni kökün işaretiyle temizlik çalışır, rastgel
   assert.ok(fs.existsSync(dokunma)); assert.ok(!fs.existsSync(path.join(o.env.HAFIZ_DURUM_DIZIN, '.hafiz-durum')));
 });
 
-test('gerçek kurulum olmadan, kopyalanan kancaların tamamı kayıtlı komutlarıyla çalışır', () => {
+// Claude Code kanca komutlarını POSIX kabuğuyla çalıştırır; Windows'ta bu Git Bash'tir (tek tırnaklı komut biçimi bunu varsayar).
+const KABUK = process.platform === 'win32'
+  ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe'].find(p => fs.existsSync(p))
+  : '/bin/sh';
+test('gerçek kurulum olmadan, kopyalanan kancaların tamamı kayıtlı komutlarıyla çalışır', { skip: !KABUK && 'Git Bash bulunamadı' }, () => {
   const o = ortam("ev boşluk ' alıntı $ `");
   assert.equal(kos(o, 'install.mjs').status, 0);
   const g = girdi(o, 1);
   const beklenen = kancaListesi(o.hedef, 3);
   for (const r of beklenen) {
-    const sonuc = spawnSync('/bin/sh', ['-c', r.kanca.command], { env: o.env, input: JSON.stringify({ ...g, compact_summary: 'özet' }), encoding: 'utf8', timeout: 15000 });
+    const sonuc = spawnSync(KABUK, ['-c', r.kanca.command], { env: o.env, input: JSON.stringify({ ...g, compact_summary: 'özet' }), encoding: 'utf8', timeout: 15000 });
     assert.equal(sonuc.status, 0, sonuc.stderr); assert.equal(sonuc.stderr, '');
     if (r.olay === 'PreCompact') assert.match(sonuc.stdout, /^ÖZET TALİMATI/);
     if (r.olay === 'SessionStart' && r.kanca.command.endsWith('--parca 1')) assert.ok(sonuc.stdout.includes('ID0'));
@@ -284,7 +290,7 @@ function yerelOrtam(ad, eksik = false, uyarlamasiz = eksik) {
   yaz(path.join(dizin, 'compact-ortak.mjs'), '// önceki çekirdek\n');
   if (!uyarlamasiz) yaz(path.join(dizin, 'hafiz-yerel.mjs'), 'export default {};\n');
   const kayit = (dosya, args = '') => ({
-    type: 'command', command: (eksik ? `'node' '${path.join(dizin, dosya)}'` : `${process.execPath} ${path.join(dizin, dosya)}`) + args
+    type: 'command', command: (eksik ? `'node' '${path.join(dizin, dosya)}'` : process.platform === 'win32' ? `'${process.execPath}' '${path.join(dizin, dosya)}'` : `${process.execPath} ${path.join(dizin, dosya)}`) + args
   });
   const ayar = {
     theme: 'dark',
@@ -385,14 +391,14 @@ test('yerel kurulum değişen dosyayı yedekler, zincir ve uyarlama korunur, kal
   assert.deepEqual(evIzi(o.home), iz);
 });
 
-test('eski paket kayıtları gider, bir PreCompact olayında ön kayıt bir kez yazılır', () => {
+test('eski paket kayıtları gider, bir PreCompact olayında ön kayıt bir kez yazılır', { skip: !KABUK && 'Git Bash bulunamadı' }, () => {
   const o = yerelOrtam('yerel-tek-olay');
   const normal = kancaListesi(o.hedef, 3);
   for (const r of normal) {
     // Eski yürütücü ve biçim kurulum kaydında olmasa da paket yolu ayırt edilir.
     const betik = r.kanca.command.match(/\S+\.mjs/)[0].replace(/^'/, '');
     const args = r.kanca.command.includes('--parca') ? ' --parca ' + r.kanca.command.at(-1) : '';
-    o.ayar.hooks[r.olay].push({ ...(r.matcher ? { matcher: r.matcher } : {}), hooks: [{ type: 'command', command: `node ${betik}${args}` }] });
+    o.ayar.hooks[r.olay].push({ ...(r.matcher ? { matcher: r.matcher } : {}), hooks: [{ type: 'command', command: `node ${process.platform === 'win32' ? `'${betik}'` : betik}${args}` }] });
   }
   yaz(o.settings, o.ayar);
   const eskiAyar = fs.readFileSync(o.settings);
@@ -420,8 +426,8 @@ fs.renameSync = function (kaynak, hedef) {
   assert.equal(pre.filter(k => k.command.includes('compact-oncesi.mjs')).length, 1);
   assert.equal(oku(o.settings).hooks.SessionStart.flatMap(grup => grup.hooks).length, 3);
   for (const { command } of pre) {
-    const r = spawnSync('/bin/sh', ['-c', command], {
-      env: { ...o.env, NODE_OPTIONS: `--import=${sayacBetigi}`, KAYIT_YOLU: kayitYolu, SAYAC: sayac },
+    const r = spawnSync(KABUK, ['-c', command], {
+      env: { ...o.env, NODE_OPTIONS: `--import=${pathToFileURL(sayacBetigi).href}`, KAYIT_YOLU: kayitYolu, SAYAC: sayac },
       input: JSON.stringify(g), encoding: 'utf8', timeout: 5000
     });
     assert.equal(r.status, 0, r.error || r.stderr);

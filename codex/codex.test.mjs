@@ -26,7 +26,7 @@ const K = await import('./kurulum-codex.mjs');
 const VARSAYILAN_AYAR = JSON.parse(fs.readFileSync(path.join(HOOKS, 'hafiz-ayar.json'), 'utf8'));
 
 // ---------------------------------------------------------------- yardımcılar
-const ORTAM = { PATH: process.env.PATH, HOME: EV, CODEX_HOME: CODEX, HAFIZ_DURUM_DIZIN: DURUM, HAFIZ_TEST: '1', HAFIZ_CODEX_YENIDEN_MS: '1' };
+const ORTAM = { PATH: process.env.PATH, HOME: EV, USERPROFILE: EV, CODEX_HOME: CODEX, HAFIZ_DURUM_DIZIN: DURUM, HAFIZ_TEST: '1', HAFIZ_CODEX_YENIDEN_MS: '1' };
 function kos(betik, girdi, ek = {}) {
   const r = spawnSync(process.execPath, [path.join(HOOKS, betik)], { input: typeof girdi === 'string' ? girdi : JSON.stringify(girdi), env: { ...ORTAM, ...ek }, encoding: 'utf8', timeout: 30000 });
   assert.equal(r.error, undefined);
@@ -49,6 +49,10 @@ const girdi = (sid, yol, ek = {}) => ({ session_id: sid, transcript_path: yol, c
 const durumDosya = sid => path.join(DURUM, sid, 'son-mesajlar.json');
 const ozetler = sid => { try { return fs.readdirSync(path.join(DURUM, sid)).filter(a => /^ozet-.*\.md$/.test(a)).sort(); } catch { return []; } };
 const izin = p => (fs.statSync(p).mode & 0o777).toString(8);
+// Windows POSIX kip bitlerini taşımaz (dosya kipi 666/777 görünür): kip denetimleri orada atlanır.
+const kipEsit = (g, b, m) => process.platform === 'win32' || assert.equal(g, b, m);
+// Windows yolları ters eğik çizgi taşır: TOML dizgesi gibi kaçışlı yazılmalı (kurucu da JSON kaçışı kullanır).
+const tk = s => JSON.stringify(s);
 const sha = p => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 const oku = p => JSON.parse(fs.readFileSync(p, 'utf8'));
 function kokOturum(sid, metaEk = {}, metinler = ['ilk söz', 'son söz']) {
@@ -343,10 +347,10 @@ test('izinler: oturum klasörü 0700, durum ve özet dosyaları 0600', () => {
   const yol = rollout(sid, [meta(sid), kul('söz'), compacted('ÖZET', [], new Date().toISOString())]);
   kos('codex-oncesi.mjs', girdi(sid, yol));
   kos('codex-sonrasi-kaydet.mjs', girdi(sid, yol));
-  assert.equal(izin(path.join(DURUM, sid)), '700');
-  assert.equal(izin(durumDosya(sid)), '600');
-  assert.equal(izin(path.join(DURUM, sid, 'son-mesajlar.md')), '600');
-  assert.equal(izin(path.join(DURUM, sid, ozetler(sid)[0])), '600');
+  kipEsit(izin(path.join(DURUM, sid)), '700');
+  kipEsit(izin(durumDosya(sid)), '600');
+  kipEsit(izin(path.join(DURUM, sid, 'son-mesajlar.md')), '600');
+  kipEsit(izin(path.join(DURUM, sid, ozetler(sid)[0])), '600');
 });
 
 // =========================================================== güven özeti formülü
@@ -387,7 +391,7 @@ function codexHome(ad, { hooks, config } = {}) {
   return h;
 }
 function betik(ad, h, args = []) {
-  const r = spawnSync(process.execPath, [path.join(PAKET, ad), ...args], { env: { PATH: process.env.PATH, HOME: EV, CODEX_HOME: h }, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [path.join(PAKET, ad), ...args], { env: { PATH: process.env.PATH, HOME: EV, USERPROFILE: EV, CODEX_HOME: h }, encoding: 'utf8', timeout: 30000 });
   assert.equal(r.error, undefined);
   return { cikti: r.stdout, hata: r.stderr, kod: r.status };
 }
@@ -415,7 +419,7 @@ const YEREL_HOOKS = {
 };
 function yerelConfig(h) {
   const hash = K.guvenHash('PreCompact', 'manual', ESKI_GRUP.hooks[0]);
-  return `model = "gpt-5"\nnotify = ["a", "[b]"]\nnot = """\n[tablo-degil]\n"""\n\n[projects."/x"]\ntrust_level = "trusted"\n\n[hooks.state."${path.join(h, 'hooks.json')}:pre_compact:0:0"]\ntrusted_hash = "${hash}"\n`;
+  return `model = "gpt-5"\nnotify = ["a", "[b]"]\nnot = """\n[tablo-degil]\n"""\n\n[projects."/x"]\ntrust_level = "trusted"\n\n[hooks.state.${tk(path.join(h, 'hooks.json') + ':pre_compact:0:0')}]\ntrusted_hash = "${hash}"\n`;
 }
 const basliklar = metin => K.basliklar(metin.split('\n')).map(i => metin.split('\n')[i]);
 
@@ -447,7 +451,7 @@ test('kurulum: mevcut gruplar ve sıralar aynen, bizimkiler sonda, güven tablol
   const hp = path.join(h, 'hooks.json');
   for (const k of [`${hp}:pre_compact:1:0`, `${hp}:post_compact:0:0`, `${hp}:session_start:1:0`]) {
     const t = tablolar.get(k); assert.ok(t, k);
-    const olay = k.split(':')[1]; const g = Number(k.split(':')[2]);
+    const parca = k.slice(hp.length).split(':'); const olay = parca[1]; const g = Number(parca[2]);
     const ad = { pre_compact: 'PreCompact', post_compact: 'PostCompact', session_start: 'SessionStart' }[olay];
     assert.equal(t.hash, K.guvenHash(ad, hk.hooks[ad][g].matcher, hk.hooks[ad][g].hooks[0]));
   }
@@ -457,15 +461,15 @@ test('kurulum: mevcut gruplar ve sıralar aynen, bizimkiler sonda, güven tablol
   // Özet talimatı satırı çok satırlı metnin ve ilk tablonun arasında.
   const isaret = satirlar.indexOf('# hafiz-codex: özet talimatı');
   assert.ok(isaret > satirlar.indexOf('"""', satirlar.indexOf('"""') + 1) && isaret < satirlar.indexOf('[projects."/x"]'));
-  assert.equal(satirlar[isaret + 1], `experimental_compact_prompt_file = "${path.join(hedef, 'ozet-talimati.md')}"`);
+  assert.equal(satirlar[isaret + 1], `experimental_compact_prompt_file = ${tk(path.join(hedef, 'ozet-talimati.md'))}`);
   // Yedekler: değişen iki dosya, birebir ve 0600.
   assert.equal(yedekler(h, 'hooks.json').length, 1); assert.equal(yedekler(h, 'config.toml').length, 1);
   assert.equal(fs.readFileSync(path.join(h, yedekler(h, 'hooks.json')[0]), 'utf8'), eskiHooks);
   assert.equal(fs.readFileSync(path.join(h, yedekler(h, 'config.toml')[0]), 'utf8'), cfg);
-  assert.equal(izin(path.join(h, yedekler(h, 'config.toml')[0])), '600');
+  kipEsit(izin(path.join(h, yedekler(h, 'config.toml')[0])), '600');
   // Kurulu düzen izinleri.
-  assert.equal(izin(hedef), '700');
-  for (const a of ['compact-ortak.mjs', 'hafiz-ayar.mjs', 'codex-ortak.mjs', 'codex-oncesi.mjs', 'codex-sonrasi-kaydet.mjs', 'codex-geri-yukle.mjs', 'hafiz-ayar.json', 'ozet-talimati.md', 'kurulum-kaydi.json']) assert.equal(izin(path.join(hedef, a)), '600', a);
+  kipEsit(izin(hedef), '700');
+  for (const a of ['compact-ortak.mjs', 'hafiz-ayar.mjs', 'codex-ortak.mjs', 'codex-oncesi.mjs', 'codex-sonrasi-kaydet.mjs', 'codex-geri-yukle.mjs', 'hafiz-ayar.json', 'ozet-talimati.md', 'kurulum-kaydi.json']) kipEsit(izin(path.join(hedef, a)), '600', a);
 });
 
 test('kurulum: ikinci kurulum kopya üretmez, dosyalara ve yedeklere dokunmaz', () => {
@@ -512,11 +516,11 @@ test('kurulum: mevcut compact_prompt ya da experimental_compact_prompt_file koru
 test('kurulum: aynı anahtarlı güven tablosu çiftlenmez, hash satırı güncellenir', () => {
   const h = codexHome('k5', { hooks: YEREL_HOOKS });
   const hp = path.join(h, 'hooks.json');
-  fs.writeFileSync(path.join(h, 'config.toml'), yerelConfig(h) + `\n[hooks.state."${hp}:post_compact:0:0"]\ntrusted_hash = "sha256:eski"\nenabled = true\n`);
+  fs.writeFileSync(path.join(h, 'config.toml'), yerelConfig(h) + `\n[hooks.state.${tk(hp + ':post_compact:0:0')}]\ntrusted_hash = "sha256:eski"\nenabled = true\n`);
   const r = kur(h);
   assert.equal(r.kod, 0, r.hata);
   const config = fs.readFileSync(path.join(h, 'config.toml'), 'utf8');
-  assert.equal(config.split('\n').filter(l => l === `[hooks.state."${hp}:post_compact:0:0"]`).length, 1);
+  assert.equal(config.split('\n').filter(l => l === `[hooks.state.${tk(hp + ':post_compact:0:0')}]`).length, 1);
   assert.deepEqual(K.ciftBaslik(config.split('\n')), []);
   const t = K.guvenTablolari(config.split('\n')).get(`${hp}:post_compact:0:0`);
   assert.notEqual(t.hash, 'sha256:eski');
@@ -526,7 +530,7 @@ test('kurulum: aynı anahtarlı güven tablosu çiftlenmez, hash satırı günce
 test('kurulum: formül mevcut kayıtla uyuşmuyorsa güven YAZILMAZ ve /hooks yönlendirmesi çıkar', () => {
   const h = codexHome('k6', { hooks: YEREL_HOOKS });
   const hp = path.join(h, 'hooks.json');
-  const bozuk = `model = "x"\n\n[hooks.state."${hp}:pre_compact:0:0"]\ntrusted_hash = "sha256:${'0'.repeat(64)}"\n`;
+  const bozuk = `model = "x"\n\n[hooks.state.${tk(hp + ':pre_compact:0:0')}]\ntrusted_hash = "sha256:${'0'.repeat(64)}"\n`;
   fs.writeFileSync(path.join(h, 'config.toml'), bozuk);
   const r = kur(h);
   assert.equal(r.kod, 0, r.hata);
@@ -556,7 +560,7 @@ test('kurulum: düğüm yolu değişmişse yerinde güncellenir, sıra ve tablo 
   assert.equal(kur(h).kod, 0);
   const hp = path.join(h, 'hooks.json'); const kp = path.join(h, 'hafiz', 'kurulum-kaydi.json');
   const eskiYol = '/eski/dugum';
-  const sed = ham => ham.split(`'${K.nodeYolu()}'`).join(`'${eskiYol}'`);
+  const sed = ham => ham.split(`'${tk(K.nodeYolu()).slice(1, -1)}'`).join(`'${eskiYol}'`); // dosyada JSON kaçışlı
   fs.writeFileSync(hp, sed(fs.readFileSync(hp, 'utf8')));
   fs.writeFileSync(kp, sed(fs.readFileSync(kp, 'utf8')));
   const hk0 = oku(hp);
@@ -618,9 +622,9 @@ test('kaldırma: kullanıcının değiştirdiği prompt satırı ve hash değiş
   assert.equal(r.kod, 0, r.hata);
   const son = fs.readFileSync(path.join(h, 'config.toml'), 'utf8');
   assert.ok(son.includes('experimental_compact_prompt_file = "/benim/talimatim.md"'));
-  assert.ok(son.includes(`[hooks.state."${hp}:post_compact:0:0"]`) && son.includes('kullanici-degistirdi'));
+  assert.ok(son.includes(`[hooks.state.${tk(hp + ':post_compact:0:0')}]`) && son.includes('kullanici-degistirdi'));
   assert.ok(!son.includes(':pre_compact:1:0') && !son.includes(':session_start:1:0'));
-  assert.ok(son.includes(`${hp}:pre_compact:0:0`), 'kullanıcının kendi tablosu durur');
+  assert.ok(son.includes(tk(hp + ':pre_compact:0:0').slice(1, -1)), 'kullanıcının kendi tablosu durur');
   assert.equal(oku(hp).hooks.PostCompact, undefined);
 });
 
@@ -650,7 +654,7 @@ test('kurulu düzen: kancalar $CODEX_HOME/hafiz-durum içine yazar, ayar ve dil 
   assert.equal(fs.readFileSync(path.join(hedef, 'ozet-talimati.md'), 'utf8'), fs.readFileSync(path.join(DIZIN, 'ozet-talimati.en.md'), 'utf8'));
   const sid = 'uctan-1';
   const yol = rollout(sid, [meta(sid), ...Array.from({ length: 12 }, (_, i) => kul(`K${String(i).padStart(2, '0')} ` + 'ö'.repeat(3000))), compacted('KURULU ÖZET', [], new Date().toISOString())], h);
-  const env = { PATH: process.env.PATH, HOME: EV, CODEX_HOME: h };
+  const env = { PATH: process.env.PATH, HOME: EV, USERPROFILE: EV, CODEX_HOME: h };
   const calis = (ad, ek = {}) => spawnSync(process.execPath, [path.join(hedef, ad)], { input: JSON.stringify(girdi(sid, yol, ek)), env, encoding: 'utf8', timeout: 30000 });
   assert.equal(calis('codex-oncesi.mjs').status, 0);
   const durum = path.join(h, 'hafiz-durum', sid);
@@ -663,7 +667,7 @@ test('kurulu düzen: kancalar $CODEX_HOME/hafiz-durum içine yazar, ayar ve dil 
   assert.ok(ctx.length <= 2 * 9500 && ctx.includes('K11 '), `uzunluk ${ctx.length}`);
   assert.ok(ctx.includes('LATEST MESSAGES'), 'dil en');
   assert.ok(!fs.existsSync(path.join(EV, '.claude')), 'Claude klasörüne dokunulmadı');
-  assert.equal(izin(durum), '700');
+  kipEsit(izin(durum), '700');
 });
 
 test('kurulum: Homebrew sürümlü node yolu kararlı bin yoluna çevrilir', () => {

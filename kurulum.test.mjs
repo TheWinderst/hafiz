@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as ortak from './kurulum-ortak.mjs';
 import * as codex from './codex/kurulum-codex.mjs';
@@ -13,6 +13,8 @@ const TMP = fs.mkdtempSync(path.join(KOK, '.test-kurulum-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const dosya = (p, icerik = '#!fake node\n') => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, icerik); return p; };
 const baglan = (hedef, bag) => { fs.mkdirSync(path.dirname(bag), { recursive: true }); fs.symlinkSync(hedef, bag); return bag; };
+// Windows POSIX kip bitlerini taşımaz: kip denetimleri orada atlanır.
+const kipEsit = (g, b, m) => process.platform === 'win32' || assert.equal(g, b, m);
 const alan = ad => { const d = path.join(TMP, ad); fs.mkdirSync(d, { recursive: true }); return d; };
 
 test('node yolu: Claude ve Codex kurucuları aynı işlevi kullanır', () => {
@@ -81,7 +83,7 @@ const yedekler = (dizin, ad) => fs.readdirSync(dizin).filter(a => a.startsWith(`
 test('kurulum: HAFIZ_NODE verilirse Claude ve Codex kancalarının komutuna o yazılır', () => {
   const d = alan('hn'); const home = path.join(d, 'home'); const ch = path.join(d, 'codex');
   fs.mkdirSync(home, { recursive: true }); fs.mkdirSync(ch, { recursive: true });
-  const env = { HOME: home, CODEX_HOME: ch, HAFIZ_NODE: '/kalici/yol/node' };
+  const env = { HOME: home, USERPROFILE: home, CODEX_HOME: ch, HAFIZ_NODE: '/kalici/yol/node' };
   assert.equal(kos('install.mjs', env).status, 0);
   assert.equal(kos('install-codex.mjs', env).status, 0);
   const s = JSON.parse(fs.readFileSync(path.join(home, '.claude/settings.json'), 'utf8'));
@@ -95,26 +97,26 @@ test('kurulum: sembolik bağ olan settings.json gerçek dosyayla değişmez, hed
   const hedef = dosya(path.join(d, 'dotfiles/settings.json'), JSON.stringify({ model: 'x' }) + '\n');
   fs.chmodSync(hedef, 0o644);
   const bag = baglan(hedef, path.join(home, '.claude/settings.json'));
-  const r = kos('install.mjs', { HOME: home }, ['--pencere', '300000']);
+  const r = kos('install.mjs', { HOME: home, USERPROFILE: home }, ['--pencere', '300000']);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(fs.lstatSync(bag).isSymbolicLink(), 'bağ yerinde kalmalı');
   const s = JSON.parse(fs.readFileSync(hedef, 'utf8'));
   assert.equal(s.model, 'x'); assert.equal(s.autoCompactWindow, 300000); assert.ok(s.hooks.PreCompact);
-  assert.equal(fs.statSync(hedef).mode & 0o777, 0o644, 'kip korunmalı');
+  kipEsit(fs.statSync(hedef).mode & 0o777, 0o644, 'kip korunmalı');
   assert.equal(yedekler(path.join(home, '.claude'), 'settings.json').length, 1);
 });
 
 test('kurulum: gerçek settings.json kipi korunur', () => {
   const d = alan('kip'); const home = path.join(d, 'home');
   const yol = dosya(path.join(home, '.claude/settings.json'), '{}\n'); fs.chmodSync(yol, 0o640);
-  assert.equal(kos('install.mjs', { HOME: home }).status, 0);
-  assert.equal(fs.statSync(yol).mode & 0o777, 0o640);
+  assert.equal(kos('install.mjs', { HOME: home, USERPROFILE: home }).status, 0);
+  kipEsit(fs.statSync(yol).mode & 0o777, 0o640);
 });
 
 test('kurulum: yedeklerden yalnız son 5 kalır (Claude), en yeniler korunur', () => {
   const d = alan('yedek'); const home = path.join(d, 'home'); const cl = path.join(home, '.claude');
   dosya(path.join(cl, 'settings.json'), '{}\n');
-  for (let i = 1; i <= 8; i++) assert.equal(kos('install.mjs', { HOME: home }, ['--pencere', String(100000 + i)]).status, 0);
+  for (let i = 1; i <= 8; i++) assert.equal(kos('install.mjs', { HOME: home, USERPROFILE: home }, ['--pencere', String(100000 + i)]).status, 0);
   const l = yedekler(cl, 'settings.json').sort();
   assert.equal(l.length, 5);
   // en eski yedek ({} içerikli ilk yedek) silinmiş, en yenisi 7. pencereli ayarı içerir
@@ -127,7 +129,7 @@ test('kurulum: yedek temizliği yalnız aracın ürettiği tam ad biçimindeki d
   dosya(path.join(cl, 'settings.json'), '{}\n');
   const elle = ['settings.json.hafiz-yedek-0000-aile-notu', 'settings.json.hafiz-yedek-aile-notu', 'settings.json.hafiz-yedek-2026-12-07T10-00-00-000Z-notum'];
   for (const a of elle) dosya(path.join(cl, a), 'elle konan\n');
-  for (let i = 1; i <= 8; i++) assert.equal(kos('install.mjs', { HOME: home }, ['--pencere', String(100000 + i)]).status, 0);
+  for (let i = 1; i <= 8; i++) assert.equal(kos('install.mjs', { HOME: home, USERPROFILE: home }, ['--pencere', String(100000 + i)]).status, 0);
   for (const a of elle) assert.ok(fs.existsSync(path.join(cl, a)), `${a} silinmemeli`);
   const uretilen = fs.readdirSync(cl).filter(a => /^settings\.json\.hafiz-yedek-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[0-9a-f-]{36}$/.test(a));
   assert.equal(uretilen.length, 5);
@@ -137,11 +139,11 @@ test('kurulum (Codex): sembolik bağ olan hooks.json hedefe yazılır, kip korun
   const d = alan('cbag'); const ch = path.join(d, 'codex'); fs.mkdirSync(ch, { recursive: true });
   const hedef = dosya(path.join(d, 'dotfiles/hooks.json'), JSON.stringify({ hooks: {} }) + '\n'); fs.chmodSync(hedef, 0o644);
   const bag = baglan(hedef, path.join(ch, 'hooks.json'));
-  const r = kos('install-codex.mjs', { HOME: path.join(d, 'home'), CODEX_HOME: ch });
+  const r = kos('install-codex.mjs', { HOME: path.join(d, 'home'), USERPROFILE: path.join(d, 'home'), CODEX_HOME: ch });
   assert.equal(r.status, 0, r.stderr);
   assert.ok(fs.lstatSync(bag).isSymbolicLink());
   assert.ok(JSON.parse(fs.readFileSync(hedef, 'utf8')).hooks.PreCompact);
-  assert.equal(fs.statSync(hedef).mode & 0o777, 0o644);
+  kipEsit(fs.statSync(hedef).mode & 0o777, 0o644);
   // yedek tavanı: yedekler işlevi dış kullanımda da en yeni 5'i bırakır
   for (let i = 0; i < 8; i++) { codex.yedekle(path.join(ch, 'config.toml').replace('config.toml', 'hooks.json')); }
   assert.equal(yedekler(ch, 'hooks.json').length, 5);
@@ -153,7 +155,7 @@ test('kurulum çıktısı: sürüme bağlı node yolunda kalıcı yol yoksa her 
   const sahte = dosya(path.join(d, 'ev/.nvm/versions/node/v22.3.0/bin/node'));
   const onyukle = dosya(path.join(d, 'onyukle.mjs'), `process.execPath = ${JSON.stringify(sahte)};\n`);
   for (const betik of ['install.mjs', 'install-codex.mjs']) {
-    const r = spawnSync(process.execPath, ['--import', onyukle, path.join(KOK, betik), '--kuru'], { env: { ...process.env, HOME: home, CODEX_HOME: ch, PATH: '/yok' }, encoding: 'utf8', timeout: 20000 });
+    const r = spawnSync(process.execPath, ['--import', pathToFileURL(onyukle).href, path.join(KOK, betik), '--kuru'], { env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: ch, PATH: '/yok' }, encoding: 'utf8', timeout: 20000 });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /Uyarı: .*Node güncellenince kurulumu yeniden çalıştırın/, betik);
   }

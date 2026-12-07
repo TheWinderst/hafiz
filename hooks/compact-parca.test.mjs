@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const DIZIN = path.dirname(fileURLToPath(import.meta.url));
 const KOK = fs.mkdtempSync(path.join(DIZIN, '.parca-'));
 process.env.HAFIZ_DURUM_DIZIN = path.join(KOK, 'durum');
 process.env.HAFIZ_TEST = '1';
-const O = await import(path.join(DIZIN, 'compact-ortak.mjs'));
+const O = await import(pathToFileURL(path.join(DIZIN, 'compact-ortak.mjs')).href);
 test.after(() => fs.rmSync(KOK, { recursive: true, force: true }));
 
 const SID = 'parca-test';
@@ -85,7 +85,7 @@ test('tek parçalı ayar: ilk parça hem başlığı hem de düşenlerin sayıs�
   const d = path.join(KOK, 'tek'); fs.mkdirSync(d);
   for (const ad of ['compact-ortak.mjs', 'hafiz-ayar.mjs']) fs.copyFileSync(path.join(DIZIN, ad), path.join(d, ad));
   fs.writeFileSync(path.join(d, 'hafiz-ayar.json'), JSON.stringify({ parcaSayisi: 1 }));
-  const bir = await import(path.join(d, 'compact-ortak.mjs'));
+  const bir = await import(pathToFileURL(path.join(d, 'compact-ortak.mjs')).href);
   const veri = { mesajlar: mesajlar(30, 2200), skiller: [] };
   const cikti = bir.parcaMetni(1, veri, 'tek');
   assert.match(cikti, /^KULLANICININ SON MESAJLARI/);
@@ -99,7 +99,7 @@ test('son parça ayarı uygulanır; İngilizce düşüş satırı yalnız son pa
   const d = path.join(KOK, 'bes'); fs.mkdirSync(d);
   for (const ad of ['compact-ortak.mjs', 'hafiz-ayar.mjs']) fs.copyFileSync(path.join(DIZIN, ad), path.join(d, ad));
   fs.writeFileSync(path.join(d, 'hafiz-ayar.json'), JSON.stringify({ parcaSayisi: 5, dil: 'en' }));
-  const bes = await import(path.join(d, 'compact-ortak.mjs'));
+  const bes = await import(pathToFileURL(path.join(d, 'compact-ortak.mjs')).href);
   const veri = { mesajlar: mesajlar(30, 3500), skiller: [] };
   const ciktilar = [1, 2, 3, 4, 5].map(n => bes.parcaMetni(n, veri, 'bes'));
   for (const cikti of ciktilar.slice(0, -1)) assert.doesNotMatch(cikti, /did not fit/);
