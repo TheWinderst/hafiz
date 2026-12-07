@@ -3,6 +3,7 @@ import { yollar, secenekler, klasorVarMi, jsonOku, metinOku, kayitOku, kurulumPl
 
 function rapor(y, plan, kuru) {
   const g = plan.guven;
+  for (const u of plan.uyarilar || []) console.log(`Uyarı: ${u}`);
   if (plan.prompt.durum === 'kullanici') console.log(`Özet talimatı: mevcut ${plan.prompt.anahtar} ayarınız korundu, Hafız'ın beş kuralı özete eklenmez.`);
   else if (plan.prompt.durum === 'zaten') console.log('Özet talimatı: ayar satırı zaten kurulu.');
   else console.log(`Özet talimatı: ${y.config} dosyasına experimental_compact_prompt_file satırı ${kuru ? 'eklenecek' : 'eklendi'}.`);

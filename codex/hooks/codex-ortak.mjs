@@ -16,6 +16,7 @@ if (!process.env.HAFIZ_AYAR_DOSYASI) {
 }
 const O = await import(KURULU ? './compact-ortak.mjs' : '../../hooks/compact-ortak.mjs');
 export const { AYAR, yazi, SINIR, DURUM_TAZELIK_MS, OZET_SAKLA } = O;
+export const { sirMaskele } = O;
 export const { logla, stdinOku, durumKok, oturumAdi, oturumKlasoru, temizlik, durumYaz, durumOku, mdUret, mesajBlogu, kirp, alintiSinirla, yapistirmaYerTutucu } = O;
 
 // ---------------------------------------------------------------- ayar
@@ -214,7 +215,7 @@ function toplayici(toplam, mesajTavan) {
   t.ekle = m => {
     if (!m.metin || t.doldu) return;
     const ms = Date.parse(m.zaman) || 0;
-    const k = kirp(m.metin, mesajTavan);
+    const k = kirp(sirMaskele(m.metin), mesajTavan);
     const onceki = t.metinler.get(k) || [];
     // aynı kimlik; aynı kayıt; ya da aynı sözün farklı kayıt türünde (UserMessage / eski user_message) 2 dk içinde görünmesi
     const kopya = (m.id && t.idler.has(m.id)) || onceki.some(o => (o.ms === ms && o.zaman === m.zaman && o.tip === m.tip) || (o.tip !== m.tip && Math.abs(o.ms - ms) < 120000));

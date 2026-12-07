@@ -288,10 +288,12 @@ export function bas(metin) {
 // Denetim 17.11.2026 (B4): (a) tamamlanmamis satir parcasi SINIR.satir (8 MB) ile sinirlidir:
 // asan satir atlanir (dev tek satirda O(n^2) birikim olmaz; zaten saklayacagimiz bir kullanici
 // mesaji degildir); (b) bitis verilirse (ms zaman damgasi) sure her blokta denetlenir.
-export function* satirlarGeriye(yol, blok = SINIR.blok, bitis = 0, baytTavani = Infinity) {
+// iz verilirse her satirdan once iz.ofset (satirin dosyadaki baslangic bayti) ve iz.boy (dosya boyu) guncellenir.
+export function* satirlarGeriye(yol, blok = SINIR.blok, bitis = 0, baytTavani = Infinity, iz = null) {
   const fd = fs.openSync(yol, 'r');
   try {
     let pos = fs.fstatSync(fd).size;
+    if (iz) iz.boy = pos;
     const taban = Math.max(0, pos - baytTavani);
     let artik = null; // blogun basindaki tamamlanmamis satir parcasi
     let atla = false; // tavani asan satirin kalan (daha eski) parcalarini at
@@ -322,14 +324,14 @@ export function* satirlarGeriye(yol, blok = SINIR.blok, bitis = 0, baytTavani = 
       let son = veri.length;
       let i = son > 0 ? veri.lastIndexOf(10, son - 1) : -1;
       while (i >= 0) {
-        if (son - (i + 1) > 0) yield veri.subarray(i + 1, son);
+        if (son - (i + 1) > 0) { if (iz) iz.ofset = pos + i + 1; yield veri.subarray(i + 1, son); }
         son = i;
         i = son > 0 ? veri.lastIndexOf(10, son - 1) : -1;
       }
       artik = veri.subarray(0, son);
     }
     // Kuyruk penceresi dosyanin ortasinda basladiysa ilk parca yarim satir olabilir.
-    if (taban === 0 && artik && artik.length && !atla) yield artik;
+    if (taban === 0 && artik && artik.length && !atla) { if (iz) iz.ofset = 0; yield artik; }
   } finally { try { fs.closeSync(fd); } catch {} }
 }
 
@@ -340,6 +342,7 @@ export function projelerKok() {
 
 const DOKUM_BLOK = 256 * 1024;
 const DOKUM_TAVAN = 8 * 1024 * 1024;
+const DOKUM_TAVAN_EN_COK = 64 * 1024 * 1024; // son pencere tek dev satırsa pencere en çok bu kadara genişler
 const GUVENLI_KIMLIK = /^[A-Za-z0-9_-]+$/;
 const ret = kod => ({ ok: false, kod });
 const mutlakYol = yol => typeof yol === 'string' && path.isAbsolute(yol);
@@ -391,7 +394,7 @@ export function kendiTranskripti(yol) {
   } catch { return { ok: false, neden: yazi('transcript okunamadi', 'transcript could not be read') }; }
 }
 
-export function dokumDogrula(g) {
+export function dokumDogrula(g, okumaTavani = DOKUM_TAVAN_EN_COK) {
   try {
     const yol = g?.transcript_path;
     if (!mutlakYol(yol)) return ret('dokum-yok');
@@ -411,7 +414,12 @@ export function dokumDogrula(g) {
 
     const kimlikler = new Set();
     let kimlikliSatir = 0;
-    for (const satir of satirlarGeriye(gercek, DOKUM_BLOK, 0, DOKUM_TAVAN)) {
+    // Son satırlar tek dev satırsa (SINIR.satir üstü satır atlanır) kimlik bulunamaz: okuma geriye doğru sürer.
+    // Tek geçiş, tembel okuma: kimlik bulununca durur; toplam okuma okumaTavani'ni (en çok 64 MB) aşmaz, hiçbir aralık ikinci kez okunmaz.
+    // Kimlik bulunduktan sonra tarama eskisi gibi ilk 8 MB'lık kuyrukla sınırlıdır.
+    const iz = {};
+    for (const satir of satirlarGeriye(gercek, DOKUM_BLOK, 0, okumaTavani, iz)) {
+      if (kimlikler.size && iz.boy - iz.ofset > DOKUM_TAVAN) break;
       const kimlik = dokumSatiri(satir)?.sessionId;
       if (typeof kimlik !== 'string' || !kimlik) continue;
       kimlikler.add(kimlik);
@@ -570,6 +578,123 @@ export function kuyrukMesaji(d) {
   return { metin: t, zaman: typeof a.timestamp === 'string' ? a.timestamp : (typeof d.timestamp === 'string' ? d.timestamp : ''), kaynak: a.source_uuid || '' };
 }
 
+// ---------------------------------------------------------------- sır maskeleme
+// Saklanan kullanıcı mesajlarında bilinen sır kalıpları [gizlendi:<tür>] olur. Ayardan kapatılabilir
+// (hafiz-ayar.json: "sirMaskeleme": false). Normal cümle, adres, dosya yolu, git özeti ve UUID değişmez.
+const GZL = tur => `[gizlendi:${tur}]`;
+const SIR_ANAHTAR = '[\\p{L}\\p{N}_.-]';
+const DEGER_TURU = [
+  [/(?:password|passwd|pwd|[_.-]pass|parola(?:sı|si|m|mız|nız)?|[sş]ifre(?:si|m|miz|niz)?)$/iu, 'parola'], [/secret$/iu, 'gizli'], [/private[_-]?key$/iu, 'ozel-anahtar'], [/token$/iu, 'token'], [/api[_-]?key$/iu, 'anahtar']
+];
+// İki ayrı kural: (1) bilinen önekli anahtarlar, (2) "anahtar adı + değer" atamaları.
+// Atamada ikiye ayrılır: yapılandırılmış biçim (boşluksuz anahtar=değer ya da tırnaklı değer; değer her hâlükârda gizlenir) ve
+// doğal dil biçimi ("şifre: değer"; değer yalnız sır gibiyse VE yan cümleyi bitiriyorsa gizlenir). Sır gibi: en az 6 karakter ve hem harf
+// hem rakam, ya da en az 20 karakter ve yalnız [A-Za-z0-9_+/=.-]. Bilinen sınır: boşluklu parola cümlesi ("password: correct horse") gizlenmez.
+function sirGibiDeger(d) {
+  if (/\s/u.test(d)) return false;
+  return (d.length >= 6 && /\p{L}/u.test(d) && /\p{N}/u.test(d)) || (d.length >= 20 && /^[A-Za-z0-9_+/=.-]+$/.test(d));
+}
+const rastgeleUzun = d => d.length >= 20 && /^[A-Za-z0-9_+/=.-]+$/.test(d);
+// Değerden sonra satır sonu ya da noktalama gelir (başka sözcük gelmez): değer yan cümleyi bitiriyor.
+const CUMLE_SONU = /^(?:[ \t]*(?:\r?\n|$)|[.,;:!?)\]}"'])/u;
+// Güçlü adlar: değer yalnız yan cümleyi bitiriyorsa da gizlenir. Zayıf adlar (pwd, db_pass, private_key): değer sır gibi olmalıdır.
+// Çıplak `pass` anahtar sayılmaz (bypass, compass); yalnız ayraçlı sonek (`db_pass`) sayılır.
+const GUCLU_AD = 'password|passwd|parola(?:sı|si|m|mız|nız)?|[sş]ifre(?:si|m|miz|niz)?|secret|token|api[_-]?key|apikey';
+const ZAYIF_AD = '[_.-]pass|pwd|private[_-]?key';
+const GUCLU_SON = new RegExp(`(?:${GUCLU_AD})$`, 'iu');
+const zayifAd = ad => !GUCLU_SON.test(ad);
+const turBul = ad => (DEGER_TURU.find(([r]) => r.test(ad)) || [null, 'deger'])[1];
+const KALIP = `(?<!${SIR_ANAHTAR})(${SIR_ANAHTAR}*(?:${GUCLU_AD}|${ZAYIF_AD}))`;
+
+// Tırnaklı değer: elle taranır (doğrusal; her deneme en çok TIRNAK_TAVAN karakter). Açılışta r adet ters eğik çizgi varsa
+// (iç içe JSON: \"değer\") değer aynı sayıda ters eğik çizgili tırnakla kapanır; r = 0 ise tek sayıda ters eğik çizgili tırnak kaçıştır.
+const TIRNAK_TAVAN = 8192;
+const TIRNAK_ACILIS = new RegExp(`${KALIP}((?:\\\\*["'])?[ \\t]*[:=][ \\t]*)(\\\\*)(["'])`, 'giu');
+function tirnakKapanis(t, i, r, q) {
+  const son = Math.min(t.length, i + TIRNAK_TAVAN + r + 1);
+  while (i < son) {
+    const c = t[i];
+    if (c === '\n') return -1;
+    if (c === '\\') {
+      let j = i; while (j < t.length && t[j] === '\\') j++;
+      const kosu = j - i;
+      if (t[j] === q) {
+        if (r === 0 ? kosu % 2 === 0 : kosu === r) return { icSon: i, son: j + 1 };
+        i = j + 1; continue;
+      }
+      i = j; continue;
+    }
+    if (c === q && r === 0) return { icSon: i, son: i + 1 };
+    i++;
+  }
+  return -1;
+}
+function tirnakliMaskele(t) {
+  TIRNAK_ACILIS.lastIndex = 0;
+  let cikti = '', imlec = 0, m;
+  while ((m = TIRNAK_ACILIS.exec(t))) {
+    const [tam, ad, ayrac, ters, q] = m;
+    const bas = m.index + tam.length;
+    const k = tirnakKapanis(t, bas, ters.length, q);
+    if (k === -1) continue;
+    const ic = t.slice(bas, k.icSon);
+    const yapili = ayrac.includes('=') || /["'\\]/.test(ayrac[0]);
+    // Doğal dil biçimi ("şifre: "x y""): yalnız sır gibi ve yan cümleyi bitiren değer.
+    const gizle = (!zayifAd(ad) || sirGibiDeger(ic)) &&
+      (yapili || (sirGibiDeger(ic) && (CUMLE_SONU.test(t.slice(k.son)) || rastgeleUzun(ic))));
+    if (!gizle) continue;
+    cikti += t.slice(imlec, m.index) + ad + ayrac + GZL(turBul(ad));
+    imlec = k.son;
+    TIRNAK_ACILIS.lastIndex = k.son;
+  }
+  return imlec ? cikti + t.slice(imlec) : t;
+}
+const SIR_KURALLARI = [
+  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, () => GZL('ozel-anahtar')],
+  // bilinen önekler: ardından en az 16 karakter gelince bileşime bakılmaz
+  [/(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{16,}/g, () => GZL('anthropic')],
+  [/(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}/g, () => GZL('openai')],
+  [/(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})/g, () => GZL('github')],
+  [/(?<![A-Za-z0-9_-])xox[baprs]-[A-Za-z0-9-]{16,}/g, () => GZL('slack')],
+  [/(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16,}/g, () => GZL('aws')],
+  [/(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{16,}/g, () => GZL('google')],
+  [/(?<![A-Za-z0-9_-])glpat-[A-Za-z0-9_-]{16,}/g, () => GZL('gitlab')],
+  [/(?<![A-Za-z0-9_])hf_[A-Za-z0-9]{16,}/g, () => GZL('huggingface')],
+  [/(?<![A-Za-z0-9])(Bearer[ \t]+)[A-Za-z0-9._~+\/=-]{16,}/gi, (_, on) => on + GZL('bearer')],
+  // yapılandırılmış atama 1: tırnaklı değer ("anahtar": "değer", anahtar='değer', iç içe JSON): bileşime ve boşluğa bakılmaz
+  [tirnakliMaskele],
+  // yapılandırılmış atama 2: boşluksuz anahtar=değer (tırnaksız); sır gibiyse ya da yan cümleyi bitiriyorsa gizlenir
+  [new RegExp(`${KALIP}(=)(?![=\\[\\s"'\\\\])([^\\s"'\`,;)}\\]]+)`, 'giu'),
+    (tam, ad, ayrac, deger, ofset, tum) => {
+      const son = deger.replace(/[.!?:]+$/, '');
+      if (!son) return tam;
+      if (zayifAd(ad) && !sirGibiDeger(son)) return tam;
+      if (!(sirGibiDeger(son) || CUMLE_SONU.test(tum.slice(ofset + ad.length + 1 + son.length)))) return tam;
+      return `${ad}${ayrac}${GZL(turBul(ad))}${deger.slice(son.length)}`;
+    }],
+  // doğal dil biçimi: "şifre: değer", "password = değer"
+  [new RegExp(`${KALIP}(["']?[ \\t]*[:=][ \\t]*)(?![=\\[])([^\\s"'\`,;)}\\]]{4,})`, 'giu'),
+    (tam, ad, ayrac, deger, ofset, tum) => {
+      const son = deger.replace(/\.+$/, '');
+      if (!sirGibiDeger(son)) return tam;
+      if (!(rastgeleUzun(son) || CUMLE_SONU.test(tum.slice(ofset + ad.length + ayrac.length + son.length)))) return tam;
+      return `${ad}${ayrac}${GZL(turBul(ad))}${deger.slice(son.length)}`;
+    }]
+];
+export function sirMaskele(metin, acik = AYAR.sirMaskeleme) {
+  if (!acik || typeof metin !== 'string' || metin.length < 6) return metin;
+  let t = metin;
+  for (const [r, yerine] of SIR_KURALLARI) t = typeof r === 'function' ? r(t) : t.replace(r, yerine);
+  return t;
+}
+export function sirMaskeleDerin(v, acik = AYAR.sirMaskeleme) {
+  if (!acik) return v;
+  if (typeof v === 'string') return sirMaskele(v, true);
+  if (Array.isArray(v)) return v.map(x => sirMaskeleDerin(x, true));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sirMaskeleDerin(x, true)]));
+  return v;
+}
+
 // Baş ve son verilmezse tavanın tamamı kullanılır (%68 baş, kalanı son); tavan büyüdükçe kırpılan mesaj da uzar.
 export function kirp(t, tavan = SINIR.mesaj, basTavan = 0, sonTavan = 0) {
   if (t.length <= tavan) return t;
@@ -621,7 +746,7 @@ export function topla(yol, { toplam = SINIR.toplam, mesajTavan = SINIR.mesaj, sk
         else { t = kullaniciMesaji(d); zaman = typeof d.timestamp === 'string' ? d.timestamp : ''; }
         if (t) {
           const ms = Date.parse(zaman) || 0;
-          const k = kirp(t, mesajTavan);
+          const k = kirp(sirMaskele(t), mesajTavan);
           const onceki = gorulenMetin.get(k) || [];
           // ayni kuyruk kaydi iki kez ya da ayni sozun hem kuyruk hem user satiri olarak gorunmesi
           const kopya = (kaynak && gorulenKaynak.has(kaynak)) ||
@@ -1153,6 +1278,7 @@ export function mdUret(veri) {
 
 export function durumYaz(sid, trigger, sonuc, olay = null) {
   const f = durumDosyalari(sid);
+  sonuc = sirMaskeleDerin(sonuc);
   const veri = { olusturma: new Date().toISOString(), trigger: trigger || null, mesajlar: sonuc.mesajlar, skiller: sonuc.skiller };
   if (sonuc.gorev) veri.gorev = sonuc.gorev;
   if (sonuc.iz) veri.iz = sonuc.iz;

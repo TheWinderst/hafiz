@@ -32,8 +32,47 @@ export function jsonOku(yol, eksik = {}) {
     return v;
   } catch (e) { if (e.code === 'ENOENT') return eksik; throw new Error(`Ayar okunamadı: ${e.message}`); }
 }
+// Kalıcı node yolu (Claude ve Codex kurucuları aynı işlevi kullanır). Çalışan node'un gerçek yolu sürümlü
+// bir klasördeyse (Homebrew Cellar, nvm, fnm, volta, asdf, mise) aynı ikiliye çözülen kalıcı bir yol aranır;
+// bulunamazsa eski davranış (çalışan yol) korunur ve uyarı döner. HAFIZ_NODE verilirse o kullanılır.
+const SURUMLU = [
+  /\/Cellar\/node(?:@[^/]+)?\/[^/]+\//, /\/\.nvm\/versions\/node\/[^/]+\//, /\/fnm\/node-versions\/[^/]+\//,
+  /\/\.volta\/tools\/image\/node\/[^/]+\//, /\/\.asdf\/installs\/nodejs\/[^/]+\//, /\/mise\/installs\/node\/[^/]+\//,
+  /\/versions\/node\/v?\d+\.\d+\.\d+[^/]*\//, /\/v?\d+\.\d+\.\d+[^/]*\/(?:installation\/)?bin\/node$/
+];
+const surumluMu = yol => SURUMLU.some(r => r.test(yol));
+const gercekYol = yol => { try { return fs.realpathSync(yol); } catch { return null; } };
+export function nodeBilgi(calisan = process.execPath, ortam = process.env, ev = os.homedir()) {
+  if (ortam.HAFIZ_NODE) return { yol: ortam.HAFIZ_NODE, kalici: true, uyari: null };
+  const gercek = gercekYol(calisan) || calisan;
+  if (!surumluMu(calisan) && !surumluMu(gercek)) return { yol: calisan, kalici: true, uyari: null };
+  const adaylar = [];
+  const cellar = /^(.*)\/Cellar\/node(?:@[^/]+)?\/[^/]+\/bin\/node$/.exec(gercek);
+  if (cellar) adaylar.push(path.join(cellar[1], 'bin', 'node'));
+  adaylar.push('/opt/homebrew/bin/node', '/usr/local/bin/node', '/home/linuxbrew/.linuxbrew/bin/node');
+  for (const d of String(ortam.PATH || '').split(path.delimiter)) if (d && path.isAbsolute(d)) adaylar.push(path.join(d, 'node'));
+  adaylar.push(
+    path.join(ev, '.nvm', 'current', 'bin', 'node'), path.join(ev, '.fnm', 'aliases', 'default', 'bin', 'node'),
+    path.join(ev, '.local', 'share', 'fnm', 'aliases', 'default', 'bin', 'node'), path.join(ev, 'Library', 'Application Support', 'fnm', 'aliases', 'default', 'bin', 'node')
+  );
+  for (const aday of adaylar) {
+    if (surumluMu(aday)) continue;
+    const g = gercekYol(aday);
+    if (g && g === gercek) return { yol: aday, kalici: true, uyari: null };
+  }
+  // Ara katmanı (shim) olan yöneticiler: kabuk betiği ya da yönetici ikilisi olduğu için gerçek yol eşleşmez.
+  const shimler = [
+    [path.join(ev, '.volta', 'bin', 'node'), '/.volta/tools/'], [path.join(ev, '.asdf', 'shims', 'node'), '/.asdf/installs/'],
+    [path.join(ev, '.local', 'share', 'mise', 'shims', 'node'), '/mise/installs/']
+  ];
+  for (const [shim, iz] of shimler) {
+    if (gercek.includes(iz) && fs.existsSync(shim)) return { yol: shim, kalici: true, uyari: null };
+  }
+  return { yol: calisan, kalici: false, uyari: `Node sürüme bağlı bir yolda (${calisan}); aynı ikiliye giden kalıcı bir yol bulunamadı. Node güncellenince kurulumu yeniden çalıştırın (ya da HAFIZ_NODE ile kalıcı yolu verin).` };
+}
+export const nodeYolu = (calisan, ortam, ev) => nodeBilgi(calisan, ortam, ev).yol;
 export function kancaListesi(hedef, sayi) {
-  const komut = ad => `${alinti(process.execPath)} ${alinti(path.join(hedef, ad))}`;
+  const komut = ad => `${alinti(nodeYolu())} ${alinti(path.join(hedef, ad))}`;
   return [
     { olay: 'PreCompact', kanca: { type: 'command', command: komut('compact-oncesi.mjs'), timeout: 10 } },
     { olay: 'PostCompact', kanca: { type: 'command', command: komut('compact-sonrasi-kaydet.mjs'), timeout: 10 } },
@@ -185,6 +224,8 @@ export function kurulumPlani(s, y, pencere) {
     const ayar = kancalariKaldir(s, [...paketKayitlari, ...yerel.paketKayitlari], true);
     return { ayar, yerel, uyarilar: [...uyarilar, ...yerel.uyarilar] };
   }
+  const nodeUyari = nodeBilgi().uyari;
+  if (nodeUyari) uyarilar.push(nodeUyari);
   const v = kancalariKaldir(s, paketKayitlari);
   v.hooks ||= {};
   for (const r of istenen) {
@@ -193,6 +234,11 @@ export function kurulumPlani(s, y, pencere) {
   }
   if (pencere !== undefined) v.autoCompactWindow = pencere;
   return { ayar: v, kancalar: istenen, uyarilar };
+}
+// Sembolik bağ ise hedef dosyaya yazılır (bağ gerçek dosyayla değiştirilmez); mevcut dosyanın kipi korunur.
+export function yazilacakYol(yol) {
+  try { if (fs.lstatSync(yol).isSymbolicLink()) return fs.realpathSync(yol); } catch {}
+  return yol;
 }
 export function atomik(yol, metin, kip = 0o600) {
   const tmp = `${yol}.${process.pid}.${crypto.randomUUID()}.tmp`;
@@ -203,10 +249,22 @@ export function atomik(yol, metin, kip = 0o600) {
   }
   finally { try { fs.unlinkSync(tmp); } catch {} }
 }
+export const YEDEK_TAVAN = 5;
+// Aynı dosyanın kurulum yedeklerinden yalnız en yeni YEDEK_TAVAN tanesi kalır (ad zaman damgalıdır).
+export function eskiYedekleriSil(yol, tavan = YEDEK_TAVAN) {
+  const dizin = path.dirname(yol);
+  // Yalnız aracın ürettiği tam ad biçimi aday sayılır (<dosya>.hafiz-yedek-<ISO zaman>-<uuid>); elle konan dosyaya dokunulmaz.
+  const kalip = new RegExp(`^${path.basename(yol).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.hafiz-yedek-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`);
+  let adlar = [];
+  try { adlar = fs.readdirSync(dizin).filter(a => kalip.test(a)); } catch { return; }
+  adlar.sort();
+  for (const a of adlar.slice(0, Math.max(0, adlar.length - tavan))) { try { fs.unlinkSync(path.join(dizin, a)); } catch {} }
+}
 function yedekle(yol) {
   const yedek = `${yol}.hafiz-yedek-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID()}`;
   fs.copyFileSync(yol, yedek, fs.constants.COPYFILE_EXCL);
   fs.chmodSync(yedek, 0o600);
+  eskiYedekleriSil(yol);
   return yedek;
 }
 export function ayarYedekle(y, onceki, sonraki) {
@@ -216,7 +274,9 @@ export function ayarYedekle(y, onceki, sonraki) {
 export function ayarYaz(y, onceki, sonraki, hazirYedek) {
   if (JSON.stringify(onceki) === JSON.stringify(sonraki)) return null;
   const yedek = hazirYedek === undefined ? ayarYedekle(y, onceki, sonraki) : hazirYedek;
-  atomik(y.ayar, JSON.stringify(sonraki, null, 2) + '\n');
+  const hedef = yazilacakYol(y.ayar);
+  let kip = 0o600; try { kip = fs.statSync(hedef).mode & 0o777; } catch {}
+  atomik(hedef, JSON.stringify(sonraki, null, 2) + '\n', kip);
   return yedek;
 }
 

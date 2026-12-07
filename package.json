@@ -5,6 +5,6 @@
   "description": "Claude Code konuşma kısaltmasında son kullanıcı mesajlarını yerelde korur.",
   "type": "module",
   "engines": { "node": ">=22" },
-  "scripts": { "test": "node --test" },
+  "scripts": { "test": "node --test \"*.test.mjs\" \"hooks/*.test.mjs\" \"codex/*.test.mjs\" \"mod/hafiz-sayac/tests/*.test.mjs\"" },
   "license": "MIT"
 }

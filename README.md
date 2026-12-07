@@ -25,6 +25,8 @@ node install.mjs
 
 Kurucu önce mevcut ayarın zaman damgalı yedeğini alır, kanca dosyalarını `~/.claude/hafiz/` içine kopyalar ve `~/.claude/settings.json` dosyasına kayıtlarını ekler. Diğer ayarları ve kancaları korur. Tekrar çalıştırıldığında aynı kayıtlar çoğalmaz; düzenlediğiniz Hafız ayarları korunur. Claude Code'un sonraki konuşma kısaltmasında devreye girer.
 
+Kancalara yazılan Node yolu sürüme bağlı olmaz: çalışan Node Homebrew (Cellar), nvm, fnm, Volta veya asdf gibi sürümlü bir klasördeyse, aynı ikiliye çıkan kalıcı yol (örneğin `/opt/homebrew/bin/node`) yazılır; Codex kurucusu da aynı çözümü kullanır. Kalıcı yol bulunamazsa kurucu uyarı verir: Node güncellenince kurulumu yeniden çalıştırın (ya da `HAFIZ_NODE` ortam değişkeniyle kalıcı yolu verin). `settings.json` sembolik bağsa bağın hedefine yazılır, dosya izni korunur; ayar yedeklerinden yalnız son beşi tutulur.
+
 Hiçbir şeyi değiştirmeden önce yapılacakları görmek için:
 
 ```sh
@@ -106,6 +108,8 @@ Varsayılan olarak her konuşmanın `~/.claude/hafiz-durum/<konuşma>/` klasör�
 
 Durum kökünde sahiplik işareti ve sorun olduğunda `hata.log` bulunur. Günlük, tüm konuşmayı kopyalamaz; kısa hata açıklamalarını tutar ve yaklaşık 200 KB eşiğini aşınca son yaklaşık 50 KB'a küçültülür. Bir hata açıklaması dosya adı içerebilir.
 
+Kullanıcı mesajları durum dosyalarına yazılmadan önce bilinen sır kalıpları (`sk-`, `sk-ant-`, GitHub, Slack, AWS ve Google anahtarları, `Bearer` belirteçleri, PEM özel anahtarları, `parola`, `şifre`, `secret`, `token`, `api_key` gibi adlardan sonra gelen değerler) `[gizlendi:<tür>]` ile değiştirilir; `=` ile ya da tırnak içinde (kaçışlı ve iç içe JSON dahil) yazılan atamalarda (`password=abcdef`, `"api_key": "..."`) değer her durumda gizlenir; cümle içindeki `parola: Kedi1234` gibi yazımlarda ise yalnız harf ve rakam karışık ya da uzun rastgele olan ve cümleyi bitiren değer gizlenir, düz kelime parola (`parola: karpuz`) gizlenmez. Bilinen sınır: `password: correct horse battery staple` gibi boşluklu parola cümleleri gizlenmez. Kısa ve küçük harfli çıplak değerler (`password = required`, `password=abc next`) ile 8.192 karakterden uzun tırnaklı değerler de gizlenmez; `pass` tek başına anahtar sayılmaz (`db_pass`, `pwd`, `client_secret`, `access_token`, `private_key` sayılır). Bu bir güvenlik duvarı değildir; bilinmeyen biçimdeki sırlar maskelenmeyebilir, özet arşivi de maskelenmez. Kapatmak için `hafiz-ayar.json` dosyasına `"sirMaskeleme": false` yazın (varsayılan: açık).
+
 Klasör izinleri `0700`, dosya izinleri `0600` yapılır: normal dosya izinleri bakımından yalnız hesabınız erişebilir. Oturum adları dosya yolundan dışarı çıkamayacak biçime getirilir; geçici yazım dosyaları aynı klasörde oluşturulur ve yazım bitince taşınır veya hata halinde temizlenir.
 
 Temizlik kısaltma öncesinde çalışır. Yedi günden eski konuşmalar silinir; 50 MB eşiği aşılırsa en eskilerden devam edilir. **O sıradaki konuşma silinmez**; bu nedenle boyut eşiği mutlak disk kotası değildir. Özet sayısı sınırı ise her yeni özet kaydında uygulanır. Kancalar devreden çıkarıldıktan sonra otomatik temizlik çalışmaz. Ayar yedekleri bu arşiv temizliğine dahil değildir.
@@ -128,7 +132,7 @@ Claude Code masaüstü uygulamasında, yazı kutusunun üstündeki satırın sa�
 
 Pencere, geçerli bir `autoCompactWindow` ayarı varsa ondan, yoksa modelin bildirdiği bağlam penceresinden okunur; sabit 500 bin kabul edilmez. Gösterilen üst sınır ile kısaltma noktası ayrı kavramlardır: Claude Code otomatik kısaltmayı ayardaki pencereden yaklaşık 33 bin önce başlatır (ayar 370 binse 337 binde, 403 binse 370 binde). Kısaltma noktası 400 bini aşmadıkça üst sınır `400k` olarak gösterilir (örneğin **122k / 400k**), kısaltma noktası ölçekte kalın çentikle işaretlenir ve o noktadan itibaren renk kırmızıdır; başlık metni noktayı yazar (`Kısaltma 337 binde.`). Kısaltma noktasına varmayan uyarı eşiği hiç çalışmayacağı için gösterilmez. Sayılar son model yanıtının giriş kullanımını gösterir, yazılmakta olan yanıtın canlı sözcük sayısını göstermez. Görünüm beş saniyede bir yoklanır ve tur bittiğinde yenilenir, ama bant yalnız değer değişince yeniden çizilir; böylece o sırada yapılan tıklamalar düşmez. Henüz ölçüm yoksa veya ölçüm okunamıyorsa hap gösterilmez. Sayaç herhangi bir model isteği göndermez.
 
-`HAFIZ_SAYAC_ESIKLER` ortam değişkeniyle virgülle ayrılmış uyarı eşikleri (örneğin `290000,350000`) ölçekte çentik olarak işaretlenir; yoksa renkler yalnız %80 ve %95'te değişir. Ölçüm bir süre yenilenemezse sayının başındaki `~` eski ölçümü gösterdiğini söyler. Kısaltmadan sonra sayaç önceki ve yeni boyutu yan yana gösterir; pakette geri yükleme kanıtı kaynağı olmadığı için yanındaki işaret `?` kalır.
+`HAFIZ_SAYAC_ESIKLER` ortam değişkeniyle virgülle ayrılmış uyarı eşikleri (örneğin `290000,320000`) ölçekte çentik olarak işaretlenir; yoksa renkler yalnız %80 ve %95'te değişir. Ölçüm bir süre yenilenemezse sayının başındaki `~` eski ölçümü gösterdiğini söyler. Kısaltmadan sonra sayaç önceki ve yeni boyutu yan yana gösterir; pakette geri yükleme kanıtı kaynağı olmadığı için yanındaki işaret `?` kalır.
 
 Sayı her dolulukta tıklanabilir. %80'den itibaren sayının yanında **Temiz compact** yazısı da görünür ve o da aynı düğmenin parçasıdır. Basınca **Compact edilsin mi? Evet / Vazgeç** sorusu açılır; sayı soru sırasında da görünür kalır. Cevap verilmezse soru sekiz saniye sonra kendiliğinden kapanır. Evet, `/compact` ile aynı kısaltma işlemini başlatır. Özette işin durumunu, kullanıcının kararlarını ve düzeltmelerini korumasını ister. Hafız'ın mesaj saklama kancaları kuruluysa bu kısaltmada da çalışır. Sayaç tek başına kullanılabilir; Hafız kancalarına veya başka bir moda bağımlı değildir.
 
@@ -232,7 +236,7 @@ Codex sınamaları `node --test codex/codex.test.mjs` ile ayrı çalışır; pak
 
 ## Doğrulama
 
-Paket klasöründe `node --test` ya da `npm test` çalışır. Bağımlılık kurulmaz. Sınamalar kendi geçici ev, konuşma ve kurulum klasörlerini paket klasöründe oluşturup sonunda temizler; gerçek kullanıcı ayarına dokunmaz. İçerik ayıklama, izinler, kuyruk mesajları, büyük kayıtlar, iki dil, saklama sınırları ve kurma/kaldırma birlikte sınanır.
+Paket klasöründe `npm test` çalışır (yalnız paketin kendi sınamalarını koşar). Bağımlılık kurulmaz. Sınamalar kendi geçici ev, konuşma ve kurulum klasörlerini paket klasöründe oluşturup sonunda temizler; gerçek kullanıcı ayarına dokunmaz. İçerik ayıklama, izinler, kuyruk mesajları, büyük kayıtlar, iki dil, saklama sınırları ve kurma/kaldırma birlikte sınanır.
 
 ## Lisans
 

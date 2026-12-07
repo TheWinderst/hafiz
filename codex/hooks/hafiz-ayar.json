@@ -9,5 +9,6 @@
   "ozetSayisi": 5,
   "dil": "tr",
   "kullaniciEtiketi": null,
-  "execOturumlari": false
+  "execOturumlari": false,
+  "sirMaskeleme": true
 }

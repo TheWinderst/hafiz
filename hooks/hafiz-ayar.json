@@ -7,5 +7,6 @@
   "parcaSayisi": 3,
   "parcaKarakter": 9500,
   "ozetSayisi": 5,
-  "dil": "tr"
+  "dil": "tr",
+  "sirMaskeleme": true
 }

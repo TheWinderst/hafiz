@@ -5,6 +5,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { ayarOku } from '../hooks/hafiz-ayar.mjs';
+import { nodeBilgi, nodeYolu, yazilacakYol, eskiYedekleriSil } from '../kurulum-ortak.mjs';
+
+export { nodeBilgi, nodeYolu };
 
 const KAYNAK_CODEX = fileURLToPath(new URL('./hooks/', import.meta.url));
 const KAYNAK_ORTAK = fileURLToPath(new URL('../hooks/', import.meta.url));
@@ -50,17 +53,7 @@ export function metinOku(yol) {
 }
 
 // ---------------------------------------------------------------- hooks.json
-// Kararlı node yolu: Homebrew'un sürümlü Cellar yolu yerine aynı ikiliye giden bin bağlantısı
-// (node güncellenince kancalar kırılmasın). HAFIZ_NODE verilirse o kullanılır.
-export function nodeYolu(calisan = process.execPath) {
-  if (process.env.HAFIZ_NODE) return process.env.HAFIZ_NODE;
-  const m = /^(.*)\/Cellar\/node(?:@[^/]+)?\/[^/]+\/bin\/node$/.exec(calisan);
-  if (m) {
-    const aday = path.join(m[1], 'bin', 'node');
-    try { if (fs.realpathSync(aday) === fs.realpathSync(calisan)) return aday; } catch {}
-  }
-  return calisan;
-}
+// Kararlı node yolu: Claude kurucusuyla ortak işlev (../kurulum-ortak.mjs, nodeBilgi). HAFIZ_NODE verilirse o kullanılır.
 export function kancaListesi(hedef) {
   const komut = ad => `${alinti(nodeYolu())} ${alinti(path.join(hedef, ad))}`;
   return [
@@ -330,7 +323,8 @@ export function kurulumPlani(y, hooksEski, configEski, kayit) {
   const bitis = ciftBaslik(l);
   if (bitis.length) throw new Error(`config.toml çift tablo başlığı oluşacaktı, yazılmadı: ${bitis.join(', ')}`);
   const configYeni = l.join(eol);
-  return { istenen, hooksYeni, configYeni, prompt, guven, hooksDegisti: JSON.stringify(hooksEski) !== JSON.stringify(hooksYeni), configDegisti: configEski !== configYeni };
+  const nodeUyari = nodeBilgi().uyari;
+  return { istenen, uyarilar: nodeUyari ? [nodeUyari] : [], hooksYeni, configYeni, prompt, guven, hooksDegisti: JSON.stringify(hooksEski) !== JSON.stringify(hooksYeni), configDegisti: configEski !== configYeni };
 }
 export function kaldirmaPlani(y, hooksEski, configEski, kayit) {
   const tanimli = tanimliKancalar(y, kayit);
@@ -356,13 +350,15 @@ export function yedekle(yol) {
   const yedek = `${yol}.hafiz-yedek-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID()}`;
   fs.copyFileSync(yol, yedek, fs.constants.COPYFILE_EXCL);
   fs.chmodSync(yedek, 0o600);
+  eskiYedekleriSil(yol);
   return yedek;
 }
-// Yedek al, sonra atomik yaz; mevcut dosyanın izni korunur.
+// Yedek al, sonra atomik yaz; mevcut dosyanın izni korunur, sembolik bağ ise hedef dosyaya yazılır.
 export function yedekliYaz(yol, metin) {
   const yedek = yedekle(yol);
-  let mod = 0o600; try { mod = fs.statSync(yol).mode & 0o777; } catch {}
-  atomik(yol, metin, mod);
+  const hedef = yazilacakYol(yol);
+  let mod = 0o600; try { mod = fs.statSync(hedef).mode & 0o777; } catch {}
+  atomik(hedef, metin, mod);
   return yedek;
 }
 export function ayarYolu(y) {

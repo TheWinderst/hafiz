@@ -38,6 +38,7 @@ const diger = {
 test('kurulum: var olan kancalar korunur, yedek birebir ve özel izinli, tekrar aynı sonucu verir', () => {
   const o = ortam('kurulum');
   const ham = JSON.stringify(diger, null, 4) + '\n'; yaz(o.settings, ham);
+  const kip0 = fs.statSync(o.settings).mode & 0o777;
   let r = kos(o, 'install.mjs', ['--pencere', '500000']);
   assert.equal(r.status, 0, r.stderr);
   const s = oku(o.settings);
@@ -50,7 +51,7 @@ test('kurulum: var olan kancalar korunur, yedek birebir ve özel izinli, tekrar 
   assert.equal(yedekler.length, 1);
   assert.equal(fs.readFileSync(path.join(o.claude, yedekler[0]), 'utf8'), ham);
   assert.equal(fs.statSync(path.join(o.claude, yedekler[0])).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(o.settings).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(o.settings).mode & 0o777, kip0, 'settings.json kipi korunur');
   assert.equal(fs.statSync(o.hedef).mode & 0o777, 0o700);
   assert.ok(!fs.existsSync(path.join(o.hedef, 'compact-sistemi.test.mjs')));
   const onceki = fs.readFileSync(o.settings, 'utf8');

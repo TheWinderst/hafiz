@@ -7,7 +7,7 @@ const AYAR_YOLU = fileURLToPath(new URL('./hafiz-ayar.json', import.meta.url));
 const VARSAYILAN = {
   durumDizini: '~/.claude/hafiz-durum', saklamaGunu: 7, boyutMB: 50,
   toplamKarakter: 80000, mesajKarakter: 5600, parcaSayisi: 3,
-  parcaKarakter: 9500, ozetSayisi: 5, dil: 'tr'
+  parcaKarakter: 9500, ozetSayisi: 5, dil: 'tr', sirMaskeleme: true
 };
 const sayi = (n, fallback, min, max) =>
   typeof n === 'number' && Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : fallback;
@@ -29,6 +29,7 @@ export function ayarOku(yol = process.env.HAFIZ_AYAR_DOSYASI || AYAR_YOLU) {
   a.mesajKarakter = Math.min(sayi(v.mesajKarakter, a.mesajKarakter, 100, mesajMax), a.toplamKarakter);
   a.ozetSayisi = sayi(v.ozetSayisi, a.ozetSayisi, 1, 100);
   a.dil = v.dil === 'en' ? 'en' : 'tr';
+  a.sirMaskeleme = v.sirMaskeleme !== false; // bilinen sır kalıpları saklanmadan önce maskelenir; yalnız false kapatır
   if (typeof v.durumDizini === 'string' && v.durumDizini.trim()) a.durumDizini = v.durumDizini;
   a.ayarDizini = path.dirname(path.resolve(yol));
   return a;
