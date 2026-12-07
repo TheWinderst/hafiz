@@ -1,0 +1,8 @@
+{
+  "name": "hafiz-iz",
+  "version": "1.0.0",
+  "description": "Süren işin izini (kullanıcının son mesajları, görev listesi, verilen işler) konuşmaya bağlı tutar; compact sonrası sistem istemine ekler.",
+  "author": { "name": "Hafız katkıcıları" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

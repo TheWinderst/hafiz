@@ -1,12 +1,17 @@
 {
   "name": "hafiz",
   "owner": { "name": "Hafız katkıcıları" },
-  "metadata": { "description": "Hafız için isteğe bağlı bağlam sayacı." },
+  "metadata": { "description": "Hafız için isteğe bağlı modlar: bağlam sayacı ve süren işin izi." },
   "plugins": [
     {
       "name": "hafiz-sayac",
       "source": "./mod/hafiz-sayac",
       "description": "Claude Code için bağımsız bağlam sayacı."
+    },
+    {
+      "name": "hafiz-iz",
+      "source": "./mod/hafiz-iz",
+      "description": "Kısaltma sonrası süren işin izini (son mesajlar, görev listesi, verilen işler) sistem istemine ekler."
     }
   ]
 }

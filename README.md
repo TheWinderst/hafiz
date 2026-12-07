@@ -159,7 +159,7 @@ Yalnız geliştirme sırasında, kalıcı kurulum yerine mod belgesinin `claude 
 claude plugin uninstall hafiz-sayac@hafiz --scope user
 ```
 
-Ardından masaüstündeki konuşmada `/reload-plugins` çalıştırın veya konuşmayı yeniden açın. Bu katalogdan başka eklenti kullanmıyorsanız `claude plugin marketplace remove hafiz` ile katalog kaydını da kaldırabilirsiniz. Geliştirme yolunu kullandıysanız ilgili `--plugin-dir` seçeneğini veya `CLAUDE_CODE_PLUGIN_DIRS` listesinden yalnız bu modun konumunu kaldırıp konuşmayı yeniden açın. Hafız'ın mesaj kancaları ve arşivi etkilenmez; sayaç dosya veya günlük oluşturmaz, kendi yenileme saati oturum bitince kapanır.
+Ardından masaüstündeki konuşmada `/reload-plugins` çalıştırın veya konuşmayı yeniden açın. Bu katalogdan başka eklenti (örneğin `hafiz-iz`) kullanmıyorsanız `claude plugin marketplace remove hafiz` ile katalog kaydını da kaldırabilirsiniz. Geliştirme yolunu kullandıysanız ilgili `--plugin-dir` seçeneğini veya `CLAUDE_CODE_PLUGIN_DIRS` listesinden yalnız bu modun konumunu kaldırıp konuşmayı yeniden açın. Hafız'ın mesaj kancaları ve arşivi etkilenmez; sayaç dosya veya günlük oluşturmaz, kendi yenileme saati oturum bitince kapanır.
 
 ### Sayacı doğrulama
 
@@ -172,6 +172,60 @@ claude plugin test mod/hafiz-sayac
 ```
 
 Son komut API'nin kendi sınama ortamında masaüstü ve terminal çizimlerini, onay akışını, tur durumunu ve bildirimleri dener. Uygulamanın gerçek boyaması bu ortamın kapsamı dışındadır. `node --test` ayrıca hesap sınırlarını, eski onay basışlarını, çift basışı ve yenileme saatinin kapanmasını sınar; mevcut kanca sınamalarını da çalıştırır.
+
+## Süren işin izi modu (isteğe bağlı)
+
+Claude Code masaüstü uygulamasına özgü ikinci bir isteğe bağlı moddur (`hafiz-iz`); Codex'te karşılığı yoktur. Konuşma sürerken üç şeyin küçük bir kaydını tutar: son 12 kullanıcı mesajı, görev listesi ve verilen işler (alt ajan ve yan oturum başlıkları). Konuşma kısaltıldıktan sonra bu kayıt sistem isteminin sonuna "SÜREN İŞİN İZİ" bölümü olarak eklenir; böylece özet neyi atlarsa atlasın model işin nerede kaldığını görür. Kısaltma olmadan hiçbir şey eklenmez. Kayıt konuşmaya bağlıdır: geri sarma ve konuşmayı çatallama ile doğru kalır. Alt ajanın mesajları ve `/` ile başlayan komutlar kaydedilmez; bilinen sır kalıpları (`sk-`, `ghp_`, `Bearer`, `password: ...` gibi) yazılmadan önce `[gizli]` yapılır. Bölüm 8000 karakteri geçmez, en eski mesajlar önce düşer.
+
+Örnek bölüm (uydurma veri):
+
+```text
+SÜREN İŞİN İZİ (hafiz-iz modu; konuşmaya bağlı, geri sarma ve fork ile doğru kalır)
+
+Görev listesi:
+[x] Hata kaydını oku
+[>] Sınamayı yaz
+[ ] README'yi güncelle
+
+Kullanıcının son mesajları (yeni → eski):
+- 2026-01-15T10:42:07.000Z Sınamayı önce yaz, kodu sonra değiştir.
+- 2026-01-15T10:30:51.000Z Hata kaydını okuyup bana özetle.
+
+Verilen işler:
+- 2026-01-15T10:35:12.000Z kodu tara (Agent)
+```
+
+Mod yalnız bu bilgiyi Claude Code'un kendi konuşma kaydında tutar. Kendi başına dosya yazmaz, günlük tutmaz, ağa çıkmaz ve model çağrısı yapmaz.
+
+**Başlıktaki ad.** Varsayılan başlık "Kullanıcının son mesajları"dır. Kendi adınızı isterseniz Claude Code kullanıcı ayarındaki `env` nesnesine (var olan alanları koruyarak) `HAFIZ_KULLANICI_ETIKETI` ekleyin; başlık `Son mesajlar (Ayşe; yeni → eski):` biçimini alır. Boşluklar toplanır ve değer en çok 60 karaktere kesilir. Mod dosya okumadığı için bu değer Hafız'ın `hafiz-ayar.json` dosyasından değil ortam değişkeninden gelir (Codex sürümündeki `kullaniciEtiketi` ayarının karşılığı budur).
+
+### İz modunu kurma
+
+Sayaçla aynı yerel katalogdan kurulur; ana paketin `node install.mjs` kurucusu bu modu kurmaz. İşlev kancaları mod API'sini destekleyen bir Claude Code sürümü gerekir. İndirdiğiniz Hafız klasöründe:
+
+```sh
+claude plugin marketplace add .
+claude plugin install hafiz-iz@hafiz --scope user
+```
+
+Sayacı daha önce aynı yöntemle eklediyseniz ilk satırı atlayın. Ardından masaüstündeki konuşmada `/reload-plugins` çalıştırın; gerekirse konuşmayı yeniden açın. Katalog bu klasörü okuduğu için klasörü koruyun. Geçici olarak durdurmak için `claude plugin disable hafiz-iz@hafiz`, yeniden açmak için `claude plugin enable hafiz-iz@hafiz` kullanın (ikisinden sonra da `/reload-plugins`).
+
+### İz modunu kaldırma
+
+```sh
+claude plugin uninstall hafiz-iz@hafiz --scope user
+```
+
+Ardından `/reload-plugins` çalıştırın veya konuşmayı yeniden açın. Başka eklenti kullanmıyorsanız `claude plugin marketplace remove hafiz` ile katalog kaydını da kaldırın; `HAFIZ_KULLANICI_ETIKETI` eklediyseniz onu ayarlardaki `env` nesnesinden silin. Mod hiçbir dosya oluşturmadığı için başka temizlik gerekmez. Daha önce yazılmış kayıt yalnız o konuşmaların kendi kaydında durur ve konuşma silinince gider; mod kaldırıldıktan sonra istemlere hiçbir şey eklenmez. Hafız'ın mesaj kancaları ve arşivi etkilenmez.
+
+### İz modunu doğrulama
+
+```sh
+claude plugin test mod/hafiz-iz
+claude plugin validate mod/hafiz-iz --strict
+```
+
+İlk komut modun 15 sınamasını gerçek çalışma ortamında koşar. `npm test` ise aynı modun etiket davranışını ve temel akışını Node içinde, taklit bir ortamla sınar (Node bu sürümde TypeScript dosyası çalıştıramıyorsa o sınamalar atlanır).
 
 ## Codex (CLI ve masaüstü)
 
