@@ -41,6 +41,12 @@ node install.mjs --pencere 500000
 
 Bu seçenek verilmezse mevcut pencere ayarı korunur. Hafız, kullanılan modelin veya uygulamanın desteklediği konuşma uzunluğunu artırmaz.
 
+Compact kapısının (aşağıda, Ayarlar bölümünde) 375-385 bin aralığında çalışması için önerilen değer `408000`'dir: Claude Code otomatik kısaltmayı ayardaki pencereden yaklaşık 33 bin önce, yani 375 binde dener. Kurucu, pencere bu değerde değilse çıktıda bir öneri satırı yazar; ayarı kendiliğinden değiştirmez:
+
+```sh
+node install.mjs --pencere 408000
+```
+
 ## Kaldırma
 
 İndirdiğiniz Hafız klasöründe:
@@ -68,6 +74,19 @@ Kurulumdan sonra **`~/.claude/hafiz/hafiz-ayar.json`** dosyasını bir metin dü
 | `parcaKarakter` | `9500` | Her parçanın, başlık ve satır sonu dahil üst sınırı. |
 | `ozetSayisi` | `5` | Her konuşmada tutulacak son özet sayısı. |
 | `dil` | `tr` | Hazır metinlerin dili: Türkçe için `tr`, İngilizce için `en`. Mesajlarınız çevrilmez. |
+| `kapi` | `{ "acik": true, "alt": 375000, "olagan": 380000, "tavan": 385000 }` | Compact kapısı (aşağıya bakın). `acik: false` kapıyı kapatır; üç sayı pozitif tam sayı ve `alt ≤ olagan ≤ tavan` olmalı, aksi halde üçü de ilk değerlere döner. |
+
+### Compact kapısı
+
+Otomatik kısaltmayı 375-385 bin token aralığında tutar. Kapı ayrı bir kanca değil, `compact-oncesi` kancasının içindedir; karar, döküm yazılmadan önce verilir. Engellenen denemede döküm yazılmaz, özet talimatı basılmaz ve günlük dolmaz. Kanca çıkış koduyla 2 ve tek satırlık bir nedenle (`Hafız: compact 380 bine kadar bekletildi (ölçüm 377k).`) döner; Claude Code bunu başarısızlık saymaz ve sonraki model isteğinde yeniden dener.
+
+- Ölçüm 380 binin altındaysa (`olagan`) her otomatik deneme engellenir.
+- 380 ile 385 bin (`tavan`) arasında iş sürüyorsa engellenir: son anlamlı kayıt bir araç çağrısı ya da araç sonucuysa tur bölünmez. İş sürmüyorsa (son kayıt yeni bir kullanıcı mesajı ya da yalnız metinli yanıt) kısaltma geçer.
+- 385 bin ve üstünde her zaman geçer.
+- `/compact` ile elle başlatılan kısaltma (`manual`) hiç engellenmez. Claude Code'un arka planda önceden hazırladığı ve boşta başlattığı kısaltmalar da otomatik sayılır, aynı kurala girer. İstek sığmayacak kadar büyürse Claude Code engele rağmen kısaltır.
+- Ölçüm, konuşma kaydının sonundaki son ana zincir yanıtının kullanım sayılarına (giriş, önbellek okuma, önbellek yazma, çıkış), ondan sonra eklenen içeriğin uzunluğunun dörtte biri eklenerek bulunur. Alt ajan kayıtları karışmaz. Ölçüm okunamazsa ya da herhangi bir hata olursa kapı geçer (açık kalır).
+- Kapı yalnız etkin pencerede çalışır. Pencere, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` ortam değişkeninden, yoksa Claude ayar dizinindeki `settings.json` içindeki `autoCompactWindow` değerinden okunur (proje ve yerel ayar dosyaları okunmaz). Pencere yoksa ya da `pencere − 33000` değeri `alt`'ın altındaysa kapı devre dışıdır; küçük pencereli kullanıcıda kısaltma hiç engellenmez. 375 binde denemek için pencere `408000` olmalıdır (`node install.mjs --pencere 408000`).
+- Codex sürümünde bu kapı yoktur.
 
 **Parça sayısını değiştirirseniz kurulum komutunu yeniden çalıştırın.** Her parça için ayrı kanca kaydı gerekir; kurucu eski sayıyı günceller. Diğer ayarlar için yeniden kurulum gerekmez.
 
@@ -123,14 +142,15 @@ Yapıştırılmış sayfa ve dosya içerikleri geri verilen mesajlarda yer tutuc
 - Yalnız güvenilir kullanıcı mesajları seçilir. Kuyrukta gönderilen gerçek mesajlar dahil edilir; aynı iletinin kuyruk ve konuşma kaydındaki kopyaları bir kez sayılır.
 - Kaynak kayıt taraması yaklaşık dört saniye ile sınırlıdır. Sekiz MB'ı aşan çok uzun tek satırlar atlanabilir; bozuk veya yarım satırlar atlanır.
 - Önbellek yoksa veya 30 dakikadan eskiyse, geri verme sırasında kaynak konuşma yeniden okunur.
-- Okuma/yazma sorunu kısaltmayı durdurmaz. Kancalar hata durumunda da başarılı çıkış koduyla döner; özet öncesinde genel talimat verilir, diğer kancalar sessiz kalır.
+- Okuma/yazma sorunu kısaltmayı durdurmaz. Kancalar hata durumunda da başarılı çıkış koduyla döner; özet öncesinde genel talimat verilir, diğer kancalar sessiz kalır. Tek istisna compact kapısıdır: bilerek, yalnız otomatik kısaltmada ve yalnız ölçüm sağlıklı okunduğunda çıkış koduyla 2 döner. Her hata kapıyı açık bırakır.
+- Compact kapısı yalnız Claude Code'un otomatik kısaltmasını geciktirir; kısaltmanın 385 binin altında kalacağını garanti etmez. Claude Code'un kendi güvenlik ağı (istek sığmayacak kadar büyükse engele rağmen kısaltma) geçerli kalır. Kapı Codex'te yoktur.
 - Hafız ayrı bir kalıcı hafıza hizmeti değildir; modelin bütün ayrıntıları hatırlayacağını veya verilen talimata her zaman uyacağını garanti etmez. Kısaltma olaylarını destekleyen bir Claude Code sürümü gerekir.
 
 ## Bağlam sayacı modu (isteğe bağlı)
 
 Claude Code masaüstü uygulamasında, yazı kutusunun üstündeki satırın sağ ucunda tek bir hap gösterir: örneğin **436k / 500k** ve ince bir doluluk çubuğu. `k`, bin demektir. Sayı normal yazı rengindedir; çubuk ve çerçeve %80'den itibaren amber, %95'ten itibaren kırmızıdır. Renkler uygulamanın tema anahtarlarından gelir; açık ve koyu görünümü izler. Sol taraf boş kalır. Başka modların haplarını taşımaz veya yeniden çizmez; mod API'sinin her moda ayırdığı satırda durur.
 
-Pencere, geçerli bir `autoCompactWindow` ayarı varsa ondan, yoksa modelin bildirdiği bağlam penceresinden okunur; sabit 500 bin kabul edilmez. Gösterilen üst sınır ile kısaltma noktası ayrı kavramlardır: Claude Code otomatik kısaltmayı ayardaki pencereden yaklaşık 33 bin önce başlatır (ayar 370 binse 337 binde, 403 binse 370 binde). Kısaltma noktası 400 bini aşmadıkça üst sınır `400k` olarak gösterilir (örneğin **122k / 400k**), kısaltma noktası ölçekte kalın çentikle işaretlenir ve o noktadan itibaren renk kırmızıdır; başlık metni noktayı yazar (`Kısaltma 337 binde.`). Kısaltma noktasına varmayan uyarı eşiği hiç çalışmayacağı için gösterilmez. Sayılar son model yanıtının giriş kullanımını gösterir, yazılmakta olan yanıtın canlı sözcük sayısını göstermez. Görünüm beş saniyede bir yoklanır ve tur bittiğinde yenilenir, ama bant yalnız değer değişince yeniden çizilir; böylece o sırada yapılan tıklamalar düşmez. Henüz ölçüm yoksa veya ölçüm okunamıyorsa hap gösterilmez. Sayaç herhangi bir model isteği göndermez.
+Pencere, geçerli bir `autoCompactWindow` ayarı varsa ondan, yoksa modelin bildirdiği bağlam penceresinden okunur; sabit 500 bin kabul edilmez. Gösterilen üst sınır ile kısaltma noktası ayrı kavramlardır: Claude Code otomatik kısaltmayı ayardaki pencereden yaklaşık 33 bin önce başlatır (ayar 408 binse 375 binde, 370 binse 337 binde). Kısaltma noktası 398 bini aşmadıkça üst sınır `398k` olarak gösterilir (örneğin **122k / 398k**; Claude'un kendi 400k değerinden ayırt edilsin diye 398 seçildi), kısaltma noktası ölçekte kalın çentikle işaretlenir ve o noktadan itibaren renk kırmızıdır; başlık metni noktayı yazar (`Kısaltma 375 binde.`). Önerilen `autoCompactWindow` değeri `408000`'dir (compact kapısıyla aynı aralık). Kısaltma noktasına varmayan uyarı eşiği hiç çalışmayacağı için gösterilmez. Sayılar son model yanıtının giriş kullanımını gösterir, yazılmakta olan yanıtın canlı sözcük sayısını göstermez. Görünüm beş saniyede bir yoklanır ve tur bittiğinde yenilenir, ama bant yalnız değer değişince yeniden çizilir; böylece o sırada yapılan tıklamalar düşmez. Henüz ölçüm yoksa veya ölçüm okunamıyorsa hap gösterilmez. Sayaç herhangi bir model isteği göndermez.
 
 `HAFIZ_SAYAC_ESIKLER` ortam değişkeniyle virgülle ayrılmış uyarı eşikleri (örneğin `290000,320000`) ölçekte çentik olarak işaretlenir; yoksa renkler yalnız %80 ve %95'te değişir. Ölçüm bir süre yenilenemezse sayının başındaki `~` eski ölçümü gösterdiğini söyler. Kısaltmadan sonra sayaç önceki ve yeni boyutu yan yana gösterir; pakette geri yükleme kanıtı kaynağı olmadığı için yanındaki işaret `?` kalır.
 

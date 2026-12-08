@@ -68,7 +68,7 @@ async function olcek(ui: any) {
 async function metin(ui: any) { return (await ui.find({ key: "sayac" }))?.text ?? ""; }
 
 for (const [ad, secenek, beklenen] of [
-  ["ayar", { ayar: 400_000 }, "122k / 400k"],
+  ["ayar", { ayar: 400_000 }, "122k / 398k"],
   ["sağlayıcı", { ayar: null }, "122k / 1000k"],
   ["pencere yok", { ayar: null, pencere: 0 }, ""],
 ] as const) {
@@ -82,13 +82,14 @@ for (const [ad, secenek, beklenen] of [
   });
 }
 
-// Kısaltma, ayardaki pencereden 33 bin önce başlar; üst sınır 400 binde kalır.
+// Kısaltma, ayardaki pencereden 33 bin önce başlar; üst sınır 398 binde kalır.
 for (const [ortam, beklenen, ayar, kalin, ipucu] of [
   ["290000,350000", [8, 10], 400_000, 11, "Uyarılar 290 binde ve 350 binde, kısaltma 367 binde."],
   ["200000,100000,100000,-3,geçersiz", [3, 6], 400_000, 11, "Uyarılar 100 binde ve 200 binde, kısaltma 367 binde."],
   [undefined, [], 400_000, 11, "Kısaltma 367 binde."],
   ["290000,350000", [8], 370_000, 10, "Uyarı 290 binde, kısaltma 337 binde."],
   ["290000,350000", [8, 10], 403_000, 11, "Uyarılar 290 binde ve 350 binde, kısaltma 370 binde."],
+  ["290000,350000", [8, 10], 408_000, 11, "Uyarılar 290 binde ve 350 binde, kısaltma 375 binde."],
 ] as const) {
   test(`HFZ-12 eşik işaretleri: ${beklenen.join(", ") || "yok"} · ayar ${ayar / 1000} bin`, async ($, on) => {
     const o = kur($, on, { ortam, ayar });
@@ -97,7 +98,7 @@ for (const [ortam, beklenen, ayar, kalin, ipucu] of [
     const ui = await o.ciz();
     expect([...await olcek(ui)].flatMap((x, i) => x === "│" ? [i] : [])).toEqual(beklenen);
     expect([...await olcek(ui)].indexOf("┃")).toBe(kalin);
-    expect(await metin(ui)).toContain("50k / 400k");
+    expect(await metin(ui)).toContain("50k / 398k");
     expect((await ui.find({ key: "sayac" }))?.props.label).toBe(ipucu);
     await o.saat.advance(10_000);
     expect(o.okumalar.ortam).toBe(1);
@@ -118,7 +119,7 @@ for (const [ad, ortam, uyari, tehlike] of [
       o.olcum.tokens = tokens;
       await o.saat.advance(5000);
       expect((await ui.find({ type: "Text", text: /^▰+$/ }))?.props.color).toBe(renk);
-      expect((await ui.find({ type: "Text", text: /^\d+k \/ 400k$/ }))?.props.color).toBe("text");
+      expect((await ui.find({ type: "Text", text: /^\d+k \/ 398k$/ }))?.props.color).toBe("text");
       expect((await metin(ui)).includes("!")).toBe(isaret);
     }
     await ui.unmount();
@@ -184,7 +185,7 @@ for (const [ad, trigger, agentId] of [["ön hesap", "precompute", undefined], ["
     await o.basla();
     const ui = await o.ciz();
     await o.compact(trigger, agentId);
-    expect(await metin(ui)).toContain("122k / 400k");
+    expect(await metin(ui)).toContain("122k / 398k");
     expect(await metin(ui)).not.toContain("ölçülüyor");
     await ui.unmount();
   });
@@ -213,7 +214,7 @@ test("HFZ-13 sonuç 10 dakikada kalkar", async ($, on) => {
   await o.saat.advance(599_999);
   expect(await metin(ui)).toContain("ölçülüyor");
   await o.saat.advance(1);
-  expect(await metin(ui)).toContain("122k / 400k");
+  expect(await metin(ui)).toContain("122k / 398k");
   await ui.unmount();
 });
 

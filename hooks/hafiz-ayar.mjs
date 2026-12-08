@@ -7,10 +7,23 @@ const AYAR_YOLU = fileURLToPath(new URL('./hafiz-ayar.json', import.meta.url));
 const VARSAYILAN = {
   durumDizini: '~/.claude/hafiz-durum', saklamaGunu: 7, boyutMB: 50,
   toplamKarakter: 80000, mesajKarakter: 5600, parcaSayisi: 3,
-  parcaKarakter: 9500, ozetSayisi: 5, dil: 'tr', sirMaskeleme: true
+  parcaKarakter: 9500, ozetSayisi: 5, dil: 'tr', sirMaskeleme: true,
+  kapi: { acik: true, alt: 375000, olagan: 380000, tavan: 385000 }
 };
 const sayi = (n, fallback, min, max) =>
   typeof n === 'number' && Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : fallback;
+
+const pozitifTam = n => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
+// Compact kapısı: sayılar pozitif tam sayı ve alt <= olagan <= tavan olmalı; değilse üçü birden varsayılana döner.
+// Yalnız `acik: false` kapıyı kapatır.
+function kapiAyari(v) {
+  const k = { ...VARSAYILAN.kapi };
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return k;
+  k.acik = v.acik !== false;
+  const aday = { alt: v.alt ?? k.alt, olagan: v.olagan ?? k.olagan, tavan: v.tavan ?? k.tavan };
+  if (pozitifTam(aday.alt) && pozitifTam(aday.olagan) && pozitifTam(aday.tavan) && aday.alt <= aday.olagan && aday.olagan <= aday.tavan) Object.assign(k, aday);
+  return k;
+}
 
 export function ayarOku(yol = process.env.HAFIZ_AYAR_DOSYASI || AYAR_YOLU) {
   let v = {};
@@ -30,6 +43,7 @@ export function ayarOku(yol = process.env.HAFIZ_AYAR_DOSYASI || AYAR_YOLU) {
   a.ozetSayisi = sayi(v.ozetSayisi, a.ozetSayisi, 1, 100);
   a.dil = v.dil === 'en' ? 'en' : 'tr';
   a.sirMaskeleme = v.sirMaskeleme !== false; // bilinen sır kalıpları saklanmadan önce maskelenir; yalnız false kapatır
+  a.kapi = kapiAyari(v.kapi);
   if (typeof v.durumDizini === 'string' && v.durumDizini.trim()) a.durumDizini = v.durumDizini;
   a.ayarDizini = path.dirname(path.resolve(yol));
   return a;

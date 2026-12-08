@@ -62,6 +62,31 @@ test('kurulum: var olan kancalar korunur, yedek birebir ve özel izinli, tekrar 
   assert.equal(fs.readdirSync(o.claude).filter(n => n.startsWith('settings.json.hafiz-yedek-')).length, 1);
 });
 
+test('kurulum: kapı dosyası kopyalanır, 408000 önerilir; kurulu kanca 408000 pencerede otomatik compact\'i engeller, kaldırma dosyaları korur', () => {
+  const o = ortam('kapi'); delete o.env.CLAUDE_CONFIG_DIR; delete o.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+  let r = kos(o, 'install.mjs'); assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Öneri: .*autoCompactWindow 408000.*\(şimdi: ayarlı değil\).*--pencere 408000/);
+  assert.ok(fs.existsSync(path.join(o.hedef, 'compact-kapisi.mjs')));
+  assert.deepEqual(oku(path.join(o.hedef, 'hafiz-ayar.json')).kapi, { acik: true, alt: 375000, olagan: 380000, tavan: 385000 });
+  r = kos(o, 'install.mjs', ['--pencere', '408000']); assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /Öneri:/);
+  assert.equal(oku(o.settings).autoCompactWindow, 408000);
+  const yol = path.join(o.env.HAFIZ_PROJELER_DIZIN, 'p', 'kapi.jsonl'); yaz(yol, '');
+  fs.writeFileSync(yol, [
+    { type: 'user', sessionId: 'kapi', message: { role: 'user', content: 'merhaba' }, origin: { kind: 'human' } },
+    { type: 'assistant', sessionId: 'kapi', message: { role: 'assistant', content: [{ type: 'text', text: 'tamam' }], usage: { input_tokens: 5, cache_read_input_tokens: 377000, cache_creation_input_tokens: 0, output_tokens: 5 } } }
+  ].map(x => JSON.stringify(x)).join('\n') + '\n');
+  const girdiKapi = { session_id: 'kapi', transcript_path: yol, hook_event_name: 'PreCompact', trigger: 'auto' };
+  const kanca = tetik => spawnSync(process.execPath, [path.join(o.hedef, 'compact-oncesi.mjs')], { env: o.env, input: JSON.stringify({ ...girdiKapi, trigger: tetik }), encoding: 'utf8', timeout: 15000 });
+  const engel = kanca('auto');
+  assert.equal(engel.status, 2); assert.equal(engel.stdout, ''); assert.match(engel.stderr, /^Hafız: compact 380 bine kadar bekletildi \(ölçüm 377k\)\.\n$/);
+  assert.ok(!fs.existsSync(path.join(o.claude, 'hafiz-durum')));
+  const elle = kanca('manual');
+  assert.equal(elle.status, 0); assert.match(elle.stdout, /^ÖZET TALİMATI/);
+  assert.equal(kos(o, 'uninstall.mjs').status, 0);
+  assert.ok(fs.existsSync(path.join(o.hedef, 'compact-kapisi.mjs')));
+});
+
 test('kuru kurulum/kaldırma: var olan veya eksik evde hiçbir dosya oluşturmaz/değiştirmez', () => {
   for (const varMi of [true, false]) {
     const o = ortam(`kuru-${varMi}`);
@@ -283,7 +308,7 @@ test('kurulum kopyalama hatasında: önce yedek alınmış olur; kayıtlar deği
   assert.ok(!fs.readdirSync(o.claude).some(n => n.endsWith('.tmp')));
 });
 
-const YEREL_DOSYALAR = ['hafiz-ayar.mjs', 'compact-ortak.mjs', 'compact-oncesi.mjs', 'compact-sonrasi-kaydet.mjs', 'compact-geri-yukle.mjs'];
+const YEREL_DOSYALAR = ['hafiz-ayar.mjs', 'compact-ortak.mjs', 'compact-oncesi.mjs', 'compact-sonrasi-kaydet.mjs', 'compact-geri-yukle.mjs', 'compact-kapisi.mjs'];
 function yerelOrtam(ad, eksik = false, uyarlamasiz = eksik) {
   const o = ortam(ad);
   const dizin = path.join(o.claude, eksik ? 'ozel kancalar' : 'ozel-kancalar');

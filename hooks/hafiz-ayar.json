@@ -8,5 +8,6 @@
   "parcaKarakter": 9500,
   "ozetSayisi": 5,
   "dil": "tr",
-  "sirMaskeleme": true
+  "sirMaskeleme": true,
+  "kapi": { "acik": true, "alt": 375000, "olagan": 380000, "tavan": 385000 }
 }

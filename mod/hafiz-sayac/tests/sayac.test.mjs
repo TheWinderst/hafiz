@@ -60,10 +60,11 @@ test('sayaç: %80 ve %95 sınırları, aşımda dolu çubuk ve gerçek sayı', (
   assert.deepEqual(olcum({ tokens: 600000 }, 500000), { metin: '600k / 500k', yuzde: 100, renk: 'error', temiz: true });
 });
 
-test('sayaç: üst sınır 400 bin, kısaltma noktası ayardan 33 bin önce', () => {
-  for (const ayar of [370000, 400000, 403000, 433000]) assert.equal(olcum({ tokens: 122000 }, ayar).metin, '122k / 400k');
-  assert.equal(olcum({ tokens: 122000 }, 434000).metin, '122k / 434k');
-  assert.equal(olcum({ tokens: 200000 }, 370000).yuzde, 50);
+test('sayaç: üst sınır 398 bin, kısaltma noktası ayardan 33 bin önce', () => {
+  for (const ayar of [370000, 400000, 408000, 431000]) assert.equal(olcum({ tokens: 122000 }, ayar).metin, '122k / 398k');
+  assert.equal(olcum({ tokens: 122000 }, 432000).metin, '122k / 432k');
+  assert.equal(olcum({ tokens: 199000 }, 370000).yuzde, 50);
+  assert.deepEqual([olcum({ tokens: 374999 }, 408000).renk, olcum({ tokens: 375000 }, 408000).renk], ['warning', 'error']);
   for (const [tokens, renk, temiz] of [[295999, 'subtle', false], [296000, 'warning', true], [336999, 'warning', true], [337000, 'error', true]]) {
     assert.deepEqual([olcum({ tokens }, 370000).renk, olcum({ tokens }, 370000).temiz], [renk, temiz]);
   }

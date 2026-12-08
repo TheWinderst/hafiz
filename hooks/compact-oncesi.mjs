@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // PreCompact kancasi: compact BASLAMADAN once kullanicinin son mesajlarini birebir, suren isin izini
-// (yapilacaklar, verilen isler, son adim) dokumden okuyup saklar ve ozet talimatini basar (stdout compact ozet talimatina eklenir). Compact'i ASLA engellemez:
-// her hatada talimati basip 0 ile cikar.
+// (yapilacaklar, verilen isler, son adim) dokumden okuyup saklar ve ozet talimatini basar (stdout compact ozet talimatina eklenir).
+// Tek engelleme yolu compact kapisidir (compact-kapisi.mjs): otomatik compact hedef araligin disindaysa stderr'e tek satir
+// neden yazip 2 ile cikar (Claude Code o denemeyi atlar, sonraki istekte yeniden dener); bu durumda hicbir sey yazilmaz.
+// Elle compact ve her hata durumunda talimati basip 0 ile cikar: kapi fail-open'dir.
 import * as O from './compact-ortak.mjs';
+import { kapiKarari, kapiMesaji } from './compact-kapisi.mjs';
 
 let basildi = false;
 function cikti() { if (basildi) return; basildi = true; O.bas(O.metinler.ozetTalimati); }
@@ -15,6 +18,12 @@ try {
   // satirlarina (ana oturuma ozgu) atif yaptigi icin isciye basilmaz; isci varsayilan ozete doner.
   if (O.altAjanKimligi(g)) { basildi = true; process.exit(0); }
   const sid = g?.session_id;
+  const kapi = kapiKarari({ trigger: g?.trigger, transkriptYolu: g?.transcript_path });
+  if (kapi.engelle) {
+    basildi = true;
+    process.stderr.write(kapiMesaji(kapi) + '\n', () => process.exit(2));
+    await new Promise(() => {}); // yazma bitince yukaridaki cikis calisir
+  }
   const d = O.dokumDogrula(g);
   if (!d.ok) {
     O.reddiGunluge('compact-oncesi', d.kod, sid);

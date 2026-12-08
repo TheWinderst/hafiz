@@ -2,7 +2,7 @@
 const YOKLAMA_MS = 5000;
 const SORU_MS = 8000;
 const SONUC_MS = 600_000;
-const UST_SINIR = 400000;
+const UST_SINIR = 398000;
 // Otomatik kısaltma, ayardaki pencereden bu kadar önce başlar (belge: 1M pencerede yaklaşık 967 bin).
 const KISALTMA_PAYI = 33000;
 const AMBER = "#EF9F27";
@@ -22,7 +22,7 @@ function esikleriAyikla(metin) {
   return [...new Set(sayilar)].sort((a, b) => a - b);
 }
 
-// Kısaltma noktası ayardan gelir; 400 bini aşmadıkça gösterilen üst sınır 400 bindir.
+// Kısaltma noktası ayardan gelir; 398 bini aşmadıkça gösterilen üst sınır 398 bindir (Claude'un 400 binlik sınırından ayırt edilsin diye).
 const kisaltmaNoktasi = (p) => Math.max(0, p - KISALTMA_PAYI);
 const ustSinir = (p) => kisaltmaNoktasi(p) <= UST_SINIR ? UST_SINIR : p;
 // Kısaltma noktasına varmayan uyarı hiç çalışmaz; gösterilmez.

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { ayarOku } from './hooks/hafiz-ayar.mjs';
 
 export const KAYNAK = fileURLToPath(new URL('./hooks/', import.meta.url));
-export const DOSYALAR = ['compact-ortak.mjs', 'compact-oncesi.mjs', 'compact-sonrasi-kaydet.mjs', 'compact-geri-yukle.mjs', 'hafiz-ayar.mjs', 'hafiz-ayar.json'];
+export const DOSYALAR = ['compact-ortak.mjs', 'compact-oncesi.mjs', 'compact-sonrasi-kaydet.mjs', 'compact-geri-yukle.mjs', 'compact-kapisi.mjs', 'hafiz-ayar.mjs', 'hafiz-ayar.json'];
 const alinti = s => "'" + s.replace(/'/g, "'\"'\"'") + "'";
 export function yollar() {
   const claude = path.join(os.homedir(), '.claude');
