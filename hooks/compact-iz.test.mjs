@@ -404,3 +404,38 @@ test('iz taraması bozuk satırlarda ve dev satırda düşmez; mesajların sakla
   assert.deepEqual(s.mesajlar.map(m => m.metin), ['sağlam mesaj']);
   assert.deepEqual(s.iz.plan, [{ m: ' ', d: 'Adım' }]);
 });
+
+// ---- 10.12.2026: karar cümleleri compact'tan compact'a birikir ----
+test('kararBirlestir: tekrar bir kez sayılır, yeni → eski sıralanır, tavan uygulanır', async () => {
+  const { kararBirlestir } = await import('./compact-ortak.mjs');
+  const yeni = [{ zaman: '2026-12-10T00:10:00Z', metin: 'Haydi artık.' }, { zaman: '2026-12-09T15:20:36Z', metin: 'oyunu  her seferinde KAPAT' }];
+  const eski = [{ zaman: '2026-12-09T15:20:36Z', metin: 'oyunu her seferinde kapat' }, { zaman: '2026-12-09T12:00:00Z', metin: 'yamayı yapmayacaksın' }, null, { metin: '  ' }];
+  const b = kararBirlestir(yeni, eski);
+  assert.deepEqual(b.map((x) => x.metin), ['Haydi artık.', 'oyunu  her seferinde KAPAT', 'yamayı yapmayacaksın']);
+  assert.equal(kararBirlestir(yeni, eski, 2).length, 2);
+  assert.deepEqual(kararBirlestir(undefined, null), []);
+});
+
+test('durumYaz: taramanın artık göremediği eski karar bir sonraki compact kaydında durur', async () => {
+  const O = await import('./compact-ortak.mjs');
+  const kok = fs.mkdtempSync(path.join(os.tmpdir(), 'hafiz-karar-'));
+  const eskiOrtam = { d: process.env.HAFIZ_DURUM_DIZIN, t: process.env.HAFIZ_TEST };
+  process.env.HAFIZ_DURUM_DIZIN = path.join(kok, 'durum'); process.env.HAFIZ_TEST = '1';
+  try {
+    const sid = 'karar-birikim';
+    const satir = (zaman, metin) => JSON.stringify({ type: 'user', sessionId: sid, timestamp: zaman, message: { role: 'user', content: metin } });
+    const y1 = path.join(kok, 'bir.jsonl'), y2 = path.join(kok, 'iki.jsonl');
+    fs.writeFileSync(y1, satir('2026-12-09T15:20:36.000Z', 'oyunu her seferinde kapat ki yanmasın') + '\n');
+    fs.writeFileSync(y2, satir('2026-12-10T00:10:00.000Z', 'sorma artık, bundan sonra hep böyle yapacaksın') + '\n');
+    O.durumYaz(sid, 'auto', O.dokumTopla(y1), null);
+    const ilk = (O.durumOku(sid)?.iz?.kararlar || []).map((x) => x.metin);
+    assert.ok(ilk.some((m) => m.includes('oyunu her seferinde kapat')), 'ilk compact kararı tutmalı: ' + JSON.stringify(ilk));
+    O.durumYaz(sid, 'auto', O.dokumTopla(y2), null);
+    const son = (O.durumOku(sid)?.iz?.kararlar || []).map((x) => x.metin);
+    assert.ok(son.some((m) => m.includes('oyunu her seferinde kapat')), 'eski karar düşmemeli: ' + JSON.stringify(son));
+    assert.ok(son[0].includes('sorma artık'), 'yeni karar en üstte: ' + JSON.stringify(son));
+  } finally {
+    for (const [k, v] of [['HAFIZ_DURUM_DIZIN', eskiOrtam.d], ['HAFIZ_TEST', eskiOrtam.t]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(kok, { recursive: true, force: true });
+  }
+});

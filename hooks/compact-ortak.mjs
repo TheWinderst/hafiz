@@ -806,7 +806,7 @@ export function bagliGorev(yol) {
 // ---------------------------------------------------------------- süren işin izi
 // Özet modelin yazdığı metindir; yapılacaklar listesi, verilen işler ve son adım ise dökümde araç çağrısı
 // olarak durur. Bunlar compact anında dökümden okunur ve özetten bağımsız geri basılır.
-const IZ = { bayt: 48 * 1024 * 1024, satir: 256 * 1024, sureMs: 2000, plan: 40, planKarakter: 1500, isci: 24, isciTaban: 16, isciTopla: 80, karar: 12, kararTopla: 36, kararKarakter: 320, cagri: 4, soz: 3, dosya: 10, skill: 12, taban: 1800, genis: 8000 };
+const IZ = { bayt: 48 * 1024 * 1024, satir: 256 * 1024, sureMs: 2000, plan: 40, planKarakter: 1500, isci: 24, isciTaban: 16, isciTopla: 80, karar: 20, kararTopla: 36, kararSakla: 60, kararKarakter: 320, cagri: 4, soz: 3, dosya: 10, skill: 12, taban: 1800, genis: 8000 };
 const BASLATMA = /agentId: |running in background with ID|^Started session/;
 const DOSYA_ARACI = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
 const DOSYA_IPUCU = ['"name":"Edit"', '"name":"Write"', '"name":"MultiEdit"', '"name":"NotebookEdit"'];
@@ -877,6 +877,22 @@ export function kararCumleleri(metin) {
     }
   }
   return cikis;
+}
+
+// Karar cümleleri compact'tan compact'a birikir. Tarama dökümün yalnız sonuna yetişir (IZ.bayt, IZ.sureMs);
+// ekran görüntülü uzun oturumda eski karar taramanın dışında kalıp bloktan düşüyordu (ölçüm 10.12.2026:
+// 8 compact'lı 328 MB'lık oturumda "oyunu her seferinde kapat" kararı bir sonraki compact'ta kayboldu).
+// Yeni → eski sıralı döner; aynı cümle bir kez sayılır.
+export function kararBirlestir(yeni, eski, tavan = IZ.kararSakla) {
+  const gorulen = new Set(); const cikis = [];
+  for (const x of [...(Array.isArray(yeni) ? yeni : []), ...(Array.isArray(eski) ? eski : [])]) {
+    if (!x || typeof x.metin !== 'string' || !x.metin.trim()) continue;
+    const anahtar = x.metin.replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr');
+    if (gorulen.has(anahtar)) continue;
+    gorulen.add(anahtar); cikis.push({ zaman: typeof x.zaman === 'string' ? x.zaman : '', metin: x.metin });
+  }
+  cikis.sort((a, b) => (a.zaman < b.zaman ? 1 : a.zaman > b.zaman ? -1 : 0));
+  return cikis.slice(0, tavan);
 }
 
 // Dökümün sonundan geriye tarar. Döner: { plan, isciler, biten, oturumlar, dosyalar, cagri, soz, skiller? } ya da null (iz yok).
@@ -1278,6 +1294,8 @@ export function mdUret(veri) {
 
 export function durumYaz(sid, trigger, sonuc, olay = null) {
   const f = durumDosyalari(sid);
+  const kararlar = kararBirlestir(sonuc?.iz?.kararlar, durumOku(sid)?.iz?.kararlar);
+  if (kararlar.length) sonuc = { ...sonuc, iz: { ...(sonuc.iz || {}), kararlar } };
   sonuc = sirMaskeleDerin(sonuc);
   const veri = { olusturma: new Date().toISOString(), trigger: trigger || null, mesajlar: sonuc.mesajlar, skiller: sonuc.skiller };
   if (sonuc.gorev) veri.gorev = sonuc.gorev;
@@ -1307,6 +1325,8 @@ export function durumHazirla(g) {
   if (g.transcript_path) {
     try {
       const s = dokumTopla(g.transcript_path);
+      const kararlar = kararBirlestir(s.iz?.kararlar, kayit?.iz?.kararlar);
+      if (kararlar.length) s.iz = { ...(s.iz || {}), kararlar };
       if (s.mesajlar.length || s.skiller.length || s.gorev || s.iz || !kayit) {
         const veri = { olusturma: new Date().toISOString(), trigger: null, mesajlar: s.mesajlar, skiller: s.skiller };
         if (s.gorev) veri.gorev = s.gorev;
