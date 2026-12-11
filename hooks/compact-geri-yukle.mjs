@@ -29,7 +29,9 @@ try {
       O.reddiGunluge('compact-geri-yukle', d.kod, g.session_id);
       process.exit(0);
     }
-    const veri = O.durumHazirla({ ...g, transcript_path: d.yol });
+    let veri = O.durumHazirla({ ...g, transcript_path: d.yol });
+    try { if (veri) veri = O.korunaniAyikla(veri, O.korunanUuidler(d.yol, veri)); }
+    catch (e) { O.logla('compact-geri-yukle', e?.message || e); }
     if (veri) { const metin = O.parcaMetni(n, veri, g.session_id); if (metin) O.bas(metin); }
   }
 } catch (e) {

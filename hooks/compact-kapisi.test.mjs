@@ -240,7 +240,7 @@ function onceKos(ad, satirlar, trigger, env = {}) {
   return { r, durum, json: path.join(durum, sid, 'son-mesajlar.json') };
 }
 
-test('compact-oncesi: engel durumunda çıkış 2, stdout boş, tek satır stderr, durum dizinine hiçbir şey yazılmaz', () => {
+test('compact-oncesi: engel durumunda çıkış 2, stdout boş, tek satır stderr, durum dizinine yalnız kapı günlüğü yazılır', () => {
   for (const [ad, satirlar, beklenen] of [
     ['alt', [metin('kullanıcı sözü'), yalnizMetin(377000), metin('yeni')], /^Hafız: compact 380 bine kadar bekletildi \(ölçüm 377k\)\.\n$/],
     ['is', [metin('kullanıcı sözü'), aracCagrisi(382000), aracSonucu()], /^Hafız: iş sürüyor, compact 385 bine kadar bekletildi \(ölçüm 382k\)\.\n$/]
@@ -250,7 +250,10 @@ test('compact-oncesi: engel durumunda çıkış 2, stdout boş, tek satır stder
       assert.equal(r.status, 2, r.stderr);
       assert.equal(r.stdout, '');
       assert.match(r.stderr, beklenen);
-      assert.equal(fs.existsSync(durum), false, 'durum dizini oluşmamalı');
+      // Kapının her kararı kapi.jsonl'e tek satır düşer; oturum klasörü, döküm ve aşama dosyası yazılmaz.
+      assert.deepEqual(fs.readdirSync(durum).filter(x => x !== '.hafiz-durum'), ['kapi.jsonl'], 'yalnız kapı günlüğü');
+      const satir = fs.readFileSync(path.join(durum, 'kapi.jsonl'), 'utf8').trim().split('\n').map(x => JSON.parse(x)).pop();
+      assert.equal(satir.sonuc, 'engelledi'); assert.equal(satir.neden, ad === 'alt' ? 'olagan-alti' : 'is-suruyor');
     }
   }
 });

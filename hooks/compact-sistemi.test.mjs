@@ -357,15 +357,17 @@ test('alt ajan (subagents yolu ya da isSidechain ilk satir) transkripti: durum y
 });
 
 // =========================================================== kancalar
-test('PreCompact: talimati basar (dokuz baslik, 3500 karakterin altinda), durum yazar', () => {
+test('PreCompact: talimati basar (on baslik, 4500 karakterin altinda), durum yazar', () => {
   const yol = transkript('onc1.jsonl', [kullanici('ilk'), skillCagri('ornek-beceri'), kullanici('son söz')]);
   const r = calistir(ONCESI, { session_id: 'onc1', transcript_path: yol, trigger: 'auto', hook_event_name: 'PreCompact' });
   assert.equal(r.kod, 0);
   assert.ok(r.cikti.startsWith("ÖZET TALİMATI (Hafız compact kuralı):"));
-  for (const bolum of ['1. KARARLAR:', '2. KONULAR:', '3. İLERLEME:', '4. YAPILACAKLAR:', '5. İŞÇİLER:', '6. ONAY KAPILARI:', '7. Açılan skill', '8. "Files and Code Sections"']) assert.ok(r.cikti.includes('\n' + bolum), bolum);
+  for (const bolum of ['1. KARARLAR:', '2. KONULAR:', '3. İLERLEME:', '4. YAPILACAKLAR:', '5. İŞÇİLER:', '6. ONAY KAPILARI:', '7. Açılan skill', '8. "Files and Code Sections"', '10. ASİSTANIN KARARLARI VE SÖZLERİ:']) assert.ok(r.cikti.includes('\n' + bolum), bolum);
   assert.ok(r.cikti.includes('9. Kullanıcının son mesajları, yapılacaklar listesi ve işçi durumu ayrıca dökümden birebir saklandı'));
-  assert.ok(r.cikti.includes('Kısa tutmak hedef değildir'));
-  assert.ok(say(r.cikti) < 3500);
+  assert.ok(r.cikti.includes('özette tekrarlama, tek satır atıf yeter') && r.cikti.includes('8.000-10.000 karakter'));
+  assert.ok(r.cikti.includes('\nÖzeti Türkçe yaz; bölüm başlıkları şablondaki gibi kalır.\n'));
+  assert.ok(!r.cikti.includes('Kısa tutmak hedef değildir'));
+  assert.ok(say(r.cikti) < 4500);
   const v = JSON.parse(fs.readFileSync(path.join(DURUM, 'onc1', 'son-mesajlar.json'), 'utf8'));
   assert.equal(v.trigger, 'auto');
   assert.deepEqual(v.mesajlar.map(m => m.metin), ['son söz', 'ilk']);
@@ -426,14 +428,17 @@ test('parca 1/2/3: her cikti <= 9500, ortusme yok, birlesim listenin on eki', ()
   });
   assert.equal(new Set(idler).size, idler.length, 'ortusme var');
   assert.deepEqual(idler, Array.from({ length: idler.length }, (_, i) => 39 - i), 'on ek degil');
-  assert.ok(idler.length >= 9);
+  assert.ok(idler.length >= 20, 'garantili son 20 mesajdan biri düştü');
   assert.ok(ciktilar[0].startsWith("KULLANICININ SON MESAJLARI (compact öncesi, BİREBİR"));
   assert.ok(ciktilar[0].includes("Bu oturumda açılan skill'ler (yeni → eski): ikinci-beceri, ornek-beceri. Compact skill gövdelerini kısalttı"));
   assert.ok(ciktilar[0].includes('Tam liste: ' + path.join(DURUM, 'parca1', 'son-mesajlar.md')));
   assert.ok(ciktilar[1].startsWith("KULLANICININ SON MESAJLARI (devam 2)"));
   assert.ok(ciktilar[2].startsWith("KULLANICININ SON MESAJLARI (devam 3)"));
-  // uzun mesaj parcalara bolunmedi: her ID basligiyla birlikte tam metni var
-  for (const c of ciktilar) for (const m of c.matchAll(/<<ID(\d{3})>>\s(ş+)/g)) assert.equal(m[2].length, Number(m[1]) % 3 === 0 ? 3500 : 1200);
+  // uzun mesaj parcalara bolunmedi: her ID ya tam metniyle ya da başlığında KIRPIK ve özgün uzunlukla basılır
+  for (const c of ciktilar) for (const m of c.matchAll(/── ([^\n]*) ──\n<<ID(\d{3})>>\s(ş+)/g)) {
+    const boy = Number(m[2]) % 3 === 0 ? 3500 : 1200;
+    if (m[1].includes('KIRPIK')) assert.match(m[1], new RegExp(`KIRPIK: özgün ${boy + 10} karakter`)); else assert.equal(m[3].length, boy);
+  }
 });
 
 test('az mesaj: parca 2 ve 3 sessiz', () => {
@@ -574,9 +579,12 @@ test('300 MB sentetik transkript 5 saniyenin altinda (tam tarama, en kotu durum)
     assert.equal(r.kod, 0);
     assert.ok(r.ms < 5000, `sure ${r.ms} ms`);
     const v = JSON.parse(fs.readFileSync(path.join(DURUM, 'dev1', 'son-mesajlar.json'), 'utf8'));
-    assert.equal(v.mesajlar.length, 10);
+    // Son 20 metin mesajı: 5 kullanıcı + 15 asistan dolgusu (1200'e kırpık); eski kullanıcı mesajları kalan bütçeye girer.
+    const kul = v.mesajlar.filter(m => m.rol !== 'asistan');
+    assert.equal(kul.length, 10);
+    assert.equal(v.mesajlar.length - kul.length, 15);
     assert.equal(v.mesajlar[0].metin, 'YENI-4');
-    assert.equal(v.mesajlar[9].metin, 'ESKI-0');
+    assert.equal(v.mesajlar[v.mesajlar.length - 1].metin, 'ESKI-0');
   } finally { fs.rmSync(yol, { force: true }); }
 });
 

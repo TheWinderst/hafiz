@@ -74,6 +74,10 @@ Kurulumdan sonra **`~/.claude/hafiz/hafiz-ayar.json`** dosyasını bir metin dü
 | `parcaKarakter` | `9500` | Her parçanın, başlık ve satır sonu dahil üst sınırı. |
 | `ozetSayisi` | `5` | Her konuşmada tutulacak son özet sayısı. |
 | `dil` | `tr` | Hazır metinlerin dili: Türkçe için `tr`, İngilizce için `en`. Mesajlarınız çevrilmez. |
+| `ozetDili` | `tr` | Özetin hangi dilde yazdırılacağı (`tr` ya da `en`); geçersizse `dil` kullanılır. Claude'un şablon başlıkları (`All user messages`, `Files and Code Sections`) çevrilmez. |
+| `sonMesajAdedi` | `20` | Kısaltmadan önceki son bu kadar metin mesajı (sizin ve asistanın, konuşma sırasıyla; araç çağrısı sayılmaz) karakter bütçesine bakılmadan geri verilir; hiçbiri düşmez. Parçalara sığmazlarsa önce asistan mesajları, sonra en uzun mesajlar baş ve sonu tutularak kırpılır ve başlıklarına `KIRPIK: özgün N karakter` yazılır; geri basımın başı kaç mesajın tam, kaçının kırpık olduğunu söyler. `0` eski davranıştır (yalnız sizin mesajlarınız, bütçe sınırıyla). |
+| `asistanMesajKarakter` | `1200` | Geri verilen asistan mesajının üst sınırı (300-5600); uzunsa başın üçte ikisi ve sonun üçte biri kalır, arada atlanan karakter sayısı yazılır. Son mesajlar toplamı 60.000 karakteri geçerse asistan mesajları bunun yarısına iner; sizin mesajlarınız tam kalır. Claude'un kendi koruduğu son mesajlar ikinci kez basılmaz. |
+| `asistanKararTavani` | `40` | Asistanın kendi mesajlarından çıkarılan karar ve söz cümlelerinin (cümle başı en çok 240 karakter) kısaltmadan kısaltmaya biriken üst sayısı; `0` kapatır. |
 | `kapi` | `{ "acik": true, "alt": 375000, "olagan": 380000, "tavan": 385000 }` | Compact kapısı (aşağıya bakın). `acik: false` kapıyı kapatır; üç sayı pozitif tam sayı ve `alt ≤ olagan ≤ tavan` olmalı, aksi halde üçü de ilk değerlere döner. |
 
 ### Compact kapısı
@@ -106,7 +110,10 @@ yolunu, `temizlikSoneki` ve `sahiplikIsareti` temizleme koşullarını,
 (`durumTazelikMs`, `taramaMs`). `metinler` başlıkları, talimatı ve diğer
 çıktı metinlerini değiştirir. Parametreli metinler fonksiyon olarak,
 `yapiTaklidi` ise düzenli ifade olarak verilir. Eksik veya yanlış tipteki
-alanlar paket varsayılanlarını kullanır.
+alanlar paket varsayılanlarını kullanır. `metinler.ozetTalimati` verildiğinde
+bile dil satırı, 8.000-10.000 karakterlik uzunluk hedefi ve geri basılanı
+tekrarlama kuralı çekirdekten talimatın sonuna eklenir; yerel metin bunları
+zaten içeriyorsa ikinci kez yazılmaz.
 
 Kurucu, `settings.json` içinde aynı klasörden çalışan PreCompact, PostCompact
 ve SessionStart(compact) kancalarını tanır. Klasör paket hedefinin dışındaysa
@@ -124,6 +131,16 @@ Varsayılan olarak her konuşmanın `~/.claude/hafiz-durum/<konuşma>/` klasör�
 - `son-mesajlar.json`: tarihleriyle son mesajların ve açık beceri adlarının kaydı.
 - `son-mesajlar.md`: aynı kaydın okunabilir hali; her kısaltmada yenilenir.
 - `ozet-<tarih>.md`: kısaltmanın oluşturduğu özet; en son beşi tutulur.
+
+Aynı klasörde ayrıca:
+
+- `son-mesajlar-<tarih>.json`: her kısaltmanın son mesajlar kaydının kopyası; en son beşi tutulur.
+- `asama.json`: kısaltmanın aşaması; bir arayüz bunu okuyarak bekleme ekranı gösterebilir. Kısaltma başlarken `{ "asama": "basladi", "olay", "ts", "tetik", "onTokens", "beklenenSn", "sonuc": null }`, bitince `"asama": "bitti"` ve `"sonuc": { "sureSn", "kullaniciMesaj", "asistanMesaj", "kirpikMesaj", "dusenMesaj", "kullaniciKarar", "asistanKarar" }` yazılır. `olay` bu kısaltmanın kimliğidir; `bitti` kaydı aynı kimliği taşır, okuyan arayüz eski bir `bitti` kaydını yeni kısaltmaya ait sanmaz ve 15 dakikadan eski `basladi` kaydını bayat sayar. Mesaj sayıları geri basımda gerçekten basılanı yazar: `kirpikMesaj` baş ve sonu tutularak kırpılan, `dusenMesaj` parçalara hiç sığmayan mesaj sayısıdır. `beklenenSn`, olay günlüğündeki son 20 kısaltmanın ortanca süresidir (kayıt yoksa 100). Dosya her seferinde bütün olarak yer değiştirir; yazılamazsa kısaltma yine sürer.
+
+Durum kökünde iki günlük bulunur; ikisi de yalnız zaman, oturum kimliği, tetik (`auto`/`manual`), karar ya da neden kodu ve sayılar tutar, mesaj ya da özet içeriği yazılmaz. Her biri 2 MB ya da son 2.000 satırla sınırlıdır ve temizlik sırasında da budanır. Budama bir kilit dosyasıyla (`<günlük>.kilit`) yapılır: kilit başka süreçteyse budama atlanır, satır yine eklenir; 30 saniyeden eski kilit bayat sayılıp silinir. Budama sırasında başka oturumun eklediği satırlar korunur:
+
+- `kapi.jsonl`: compact kapısının her kararı için bir satır (`ts`, `oturum`, `tetik`, `olcum`, `neden`, `sonuc`: `gecti` ya da `engelledi`).
+- `olaylar.jsonl`: her kısaltma için bir satır (`tsBaslangic`, `tsBitis`, `sureSn`, `tetik`, `onTokens`, `oturum`, `ozetKarakter`, `kullaniciMesaj`, `asistanMesaj`, `kirpikMesaj`, `dusenMesaj`, `kullaniciKarar`, `asistanKarar`).
 
 Durum kökünde sahiplik işareti ve sorun olduğunda `hata.log` bulunur. Günlük, tüm konuşmayı kopyalamaz; kısa hata açıklamalarını tutar ve yaklaşık 200 KB eşiğini aşınca son yaklaşık 50 KB'a küçültülür. Bir hata açıklaması dosya adı içerebilir.
 
@@ -247,6 +264,26 @@ claude plugin validate mod/hafiz-iz --strict
 
 İlk komut modun 15 sınamasını gerçek çalışma ortamında koşar. `npm test` ise aynı modun etiket davranışını ve temel akışını Node içinde, taklit bir ortamla sınar (Node bu sürümde TypeScript dosyası çalıştıramıyorsa o sınamalar atlanır).
 
+## Kısaltma şeridi modu (isteğe bağlı)
+
+Konuşma kısaltılırken istem kutusunun üstünde tek satırlık bir şerit gösterir: `Hafız topluyor  0:42 / ~1:40`. Sağdaki süre, son kısaltmaların ortanca süresinden gelen tahmindir (kayıt yoksa 100 saniye). Kısaltma bitince şerit 20 saniye boyunca sonucu söyler: `Toplandı · 1:38 · 20 mesaj, 4 kararın, 6 kararım yerinde`; uzun olduğu için baş ve sonu tutularak kısaltılan mesaj varsa onu da yazar. Kısaltma başarısız olur ya da atlanırsa 10 saniye `Toplanamadı` görünür. Alt ajan kısaltmalarında ve görünmeyen ön hazırlıkta şerit çıkmaz.
+
+Mod yalnız okur: sayıları Hafız'ın durum klasöründeki `asama.json` dosyasından alır, hiçbir dosya yazmaz, ağa çıkmaz. Dosya yoksa ya da eski bir kısaltmadan kalmışsa süre yine görünür, sayı yazılmaz.
+
+### Şeridi kurma, kaldırma, doğrulama
+
+```sh
+claude plugin marketplace add ./
+claude plugin install hafiz-serit@hafiz --scope user
+```
+
+Ardından `/reload-plugins` çalıştırın ya da konuşmayı yeniden açın. Kaldırmak için `claude plugin uninstall hafiz-serit@hafiz --scope user`. Doğrulama:
+
+```sh
+claude plugin test mod/hafiz-serit
+claude plugin validate mod/hafiz-serit
+```
+
 ## Codex (CLI ve masaüstü)
 
 Hafız, Codex CLI ve Codex masaüstü için de kurulabilir (codex-cli 0.171.0 kayıt biçimine göre hazırlandı). Claude sürümünden bağımsızdır: ayrı kurulum ve kaldırma komutları, ayrı kurulu klasör ve ayrı arşiv kullanır. `hooks/` içindeki iki ortak yardımcıyı (`compact-ortak.mjs`, `hafiz-ayar.mjs`) kendi klasörüne kopyalayıp kullanır; `install.mjs` ve `uninstall.mjs` dosyalarını kullanmaz; paketin hiçbir Claude dosyasını değiştirmez.
@@ -255,7 +292,7 @@ Codex'te üç kanca çalışır:
 
 1. **PreCompact:** kısaltma başlamadan önce, Codex'in oturum kaydından (`sessions` altındaki `rollout-*.jsonl`) kullanıcının son mesajlarını sondan okuyup saklar. Codex'in kullanıcı adına eklediği metinler (`AGENTS.md`, `environment_context` vb.) atılır; görsel ve ek dosyalar kısa bir notla gösterilir; yanıt notlarında seçilen metin ile istek düz yazıya çevrilir. Açık beceri adlarını da toplar.
 2. **PostCompact:** kayıtta düz metin bir özet varsa son beş özeti arşivler.
-3. **SessionStart (yalnız `compact`):** saklanan mesajları ek bağlam olarak, en yenisi üstte olacak biçimde geri verir. Toplam en çok `parcaSayisi × parcaKarakter` (ilk değerle 28.500) karakterdir; sığmayan mesaj yarım basılmaz, tam listesi arşivdeki `son-mesajlar.md` dosyasında kalır. Sığmayan mesajlardaki karar ve düzeltme cümleleri (Türkçe ve İngilizce) sonda ayrı bir blokta birebir basılır. `hafiz-ayar.json` içindeki isteğe bağlı `ekSatir` (en çok 500 karakter) her geri basımın başına kalıcı bir hatırlatma satırı ekler.
+3. **SessionStart (yalnız `compact`):** saklanan mesajları ek bağlam olarak, en yenisi üstte olacak biçimde geri verir. Toplam en çok `parcaSayisi × parcaKarakter` (ilk değerle 28.500) karakterdir; sığmayan eski mesaj yarım basılmaz, bütün düşer ve tam listesi arşivdeki `son-mesajlar.md` dosyasında kalır; son `sonMesajAdedi` mesaj hiç düşmez, gerekirse baş ve sonu tutularak kırpılıp işaretlenir. Sığmayan mesajlardaki karar ve düzeltme cümleleri (Türkçe ve İngilizce) sonda ayrı bir blokta birebir basılır. `hafiz-ayar.json` içindeki isteğe bağlı `ekSatir` (en çok 500 karakter) her geri basımın başına kalıcı bir hatırlatma satırı ekler.
 
 ### Kurulum
 

@@ -20,48 +20,56 @@ const parcalar = (veri) => [1, 2, 3].map(n => O.parcaMetni(n, veri, SID));
 const idler = (metin) => [...metin.matchAll(/<<ID(\d{3})>>/g)].map(m => Number(m[1]));
 const mdKur = () => { fs.mkdirSync(path.join(KOK, 'durum', SID), { recursive: true }); fs.writeFileSync(O.durumDosyalari(SID).md, 'x'); };
 
-test('sigmayan en eski mesajlar butun duser ve tek satirla bildirilir', () => {
+// Basılan her blok: tam (özgün uzunlukta) ya da başlığında KIRPIK ve özgün uzunluğu yazılı.
+const bloklar = metin => [...metin.matchAll(/── ([^\n]*) ──\n<<ID(\d{3})>> (ş*)/g)].map(m => ({ baslik: m[1], id: Number(m[2]), bas: m[3].length }));
+const tamYaDaIsaretli = (c, boy) => {
+  for (const b of c.flatMap(bloklar)) {
+    const k = /KIRPIK: özgün (\d+) karakter/.exec(b.baslik);
+    if (k) { assert.equal(Number(k[1]), 10 + boy(b.id)); assert.ok(b.bas < boy(b.id)); } else assert.equal(b.bas, boy(b.id), `ID${b.id} ortadan kesildi`);
+  }
+};
+
+test('garantili son 20 sığmasa da hiçbiri düşmez; sığmayan eskiler bütün düşer ve tek satırla bildirilir', () => {
   mdKur();
-  const veri = { mesajlar: mesajlar(60, i => (i % 4 === 0 ? 3900 : 900)), skiller: ['ornek-beceri'] };
+  const boy = i => (i % 4 === 0 ? 3900 : 900);
+  const veri = { mesajlar: mesajlar(60, boy), skiller: ['ornek-beceri'] };
   const c = parcalar(veri);
   const basilan = c.flatMap(idler);
   for (const p of c) assert.ok(p.length <= O.SINIR.cikti - 1, `uzunluk ${p.length}`);
-  // yeniden eskiye kesintisiz on ek; hic ortusme yok
+  // yeniden eskiye kesintisiz on ek; hic ortusme yok; garantili 20'nin hepsi var
   assert.deepEqual(basilan, Array.from({ length: basilan.length }, (_, i) => i));
-  // basilan her mesaj tam (ortadan kesilmedi)
-  for (const p of c) for (const m of p.matchAll(/<<ID(\d{3})>> (ş+)/g)) assert.equal(m[2].length, Number(m[1]) % 4 === 0 ? 3900 : 900);
+  assert.ok(basilan.length >= 20);
+  tamYaDaIsaretli(c, boy);
+  const kirpik = c.join('').split('KIRPIK: özgün').length - 1;
+  assert.match(c[0], new RegExp(`Son 20 mesajın hepsi aşağıda: ${20 - kirpik} tam, ${kirpik} kırpık`));
   const satir = c[2].trim().split('\n').pop();
-  const m = /^\[…(\d+) eski mesaj üç parçaya sığmadı ve basılmadı \(en eskiler; yeniler yukarıda tam\); tam liste: (.+)\]$/.exec(satir);
+  const m = /^\[…(\d+) eski mesaj üç parçaya sığmadı ve basılmadı \(en eskiler; yeniler yukarıda\); tam liste: (.+)\]$/.exec(satir);
   assert.ok(m, 'dusen satiri yok: ' + satir.slice(0, 120));
   assert.equal(Number(m[1]) + basilan.length, veri.mesajlar.length);
   assert.equal(m[2], O.durumDosyalari(SID).md);
   assert.equal(c.join('').split('sığmadı ve basılmadı').length - 1, 1, 'satir tek olmali');
 });
 
-test('son parca neredeyse dolu: satir sigsin diye o parcanin en eskisi de butun duser', () => {
+test('son parca neredeyse dolu: garantisiz eskiler bütün düşer, garantililer kırpılıp işaretlenir', () => {
   mdKur();
-  // her blok 2323 karakter: parca 3 penceresi 4 blokla 9292 olur; baslik + satir eklenince 9499 kesin asilir
   const veri = { mesajlar: mesajlar(30, 2280), skiller: [] };
-  const pen = O.pencereler(veri.mesajlar);
-  assert.ok(pen.length > 3);
-  const baslik3 = O.parcaMetni(2, veri, SID).split('\n')[0].replace('devam 2', 'devam 3').length + 1;
-  const ham = baslik3 + pen[2].reduce((t, x) => t + O.mesajBlogu(x).length, 0) +
-    O.dusenSatiri(99, SID).length;
-  assert.ok(ham > O.SINIR.cikti - 1, `on kosul: ham ${ham} sinirin altinda`);
   const c = parcalar(veri);
-  assert.ok(c[2].length <= O.SINIR.cikti - 1);
-  assert.ok(idler(c[2]).length < pen[2].length, 'en eski mesaj dusmedi');
-  assert.deepEqual(idler(c[2]), pen[2].slice(0, idler(c[2]).length).map(m => Number(m.metin.slice(4, 7))), 'dusen en eski olmali');
+  for (const p of c) assert.ok(p.length <= O.SINIR.cikti - 1);
+  const basilan = c.flatMap(idler);
+  assert.deepEqual(basilan, Array.from({ length: 20 }, (_, i) => i));
+  tamYaDaIsaretli(c, () => 2280);
   const sayi = Number(/\[…(\d+) eski mesaj/.exec(c[2])[1]);
-  assert.equal(sayi + c.flatMap(idler).length, 30);
-  for (const p of c) for (const m of p.matchAll(/<<ID\d{3}>> (ş+)/g)) assert.equal(m[1].length, 2280);
+  assert.equal(sayi + basilan.length, 30);
+  assert.deepEqual(O.basimSayilari(veri, SID), { kullaniciMesaj: 20, asistanMesaj: 0, kirpikMesaj: c.join('').split('KIRPIK: özgün').length - 1, dusenMesaj: 10 });
 });
 
-test('asiri uzun zaman alani: son mesaj da butun duser, metin ortadan kesilmez', () => {
+test('asiri uzun zaman alani 64 karaktere kısalır; garantili mesaj düşmez, tavan aşılmaz', () => {
   const m = mesajlar(40, 3900); m.forEach(x => { x.zaman = 'z'.repeat(5600); });
   const c = parcalar({ mesajlar: m, skiller: [] });
-  assert.ok(c[2].length <= O.SINIR.cikti - 1);
-  for (const p of c) for (const x of p.matchAll(/<<ID\d{3}>> (ş*)/g)) assert.equal(x[1].length, 3900);
+  for (const p of c) assert.ok(p.length <= O.SINIR.cikti - 1);
+  assert.ok(!c.join('').includes('z'.repeat(65)));
+  assert.deepEqual(c.flatMap(idler), Array.from({ length: 20 }, (_, i) => i));
+  tamYaDaIsaretli(c, () => 3900);
   assert.match(c[2], /eski mesaj üç parçaya sığmadı/);
 });
 
@@ -77,7 +85,7 @@ test('tam liste dosyasi yoksa satir yol yazmaz', () => {
   const sid = 'mdsiz';
   const veri = { mesajlar: mesajlar(60, 1200), skiller: [] };
   const p3 = O.parcaMetni(3, veri, sid);
-  assert.match(p3, /\[…\d+ eski mesaj üç parçaya sığmadı ve basılmadı \(en eskiler; yeniler yukarıda tam\)\]$/);
+  assert.match(p3, /\[…\d+ eski mesaj üç parçaya sığmadı ve basılmadı \(en eskiler; yeniler yukarıda\)\]$/);
 });
 
 

@@ -2,7 +2,8 @@
 // PreCompact kancasi: compact BASLAMADAN once kullanicinin son mesajlarini birebir, suren isin izini
 // (yapilacaklar, verilen isler, son adim) dokumden okuyup saklar ve ozet talimatini basar (stdout compact ozet talimatina eklenir).
 // Tek engelleme yolu compact kapisidir (compact-kapisi.mjs): otomatik compact hedef araligin disindaysa stderr'e tek satir
-// neden yazip 2 ile cikar (Claude Code o denemeyi atlar, sonraki istekte yeniden dener); bu durumda hicbir sey yazilmaz.
+// neden yazip 2 ile cikar (Claude Code o denemeyi atlar, sonraki istekte yeniden dener); bu durumda yalniz kapi.jsonl'e
+// tek satir (sayilar) yazilir.
 // Elle compact ve her hata durumunda talimati basip 0 ile cikar: kapi fail-open'dir.
 import * as O from './compact-ortak.mjs';
 import { kapiKarari, kapiMesaji } from './compact-kapisi.mjs';
@@ -19,6 +20,8 @@ try {
   if (O.altAjanKimligi(g)) { basildi = true; process.exit(0); }
   const sid = g?.session_id;
   const kapi = kapiKarari({ trigger: g?.trigger, transkriptYolu: g?.transcript_path });
+  // Günlük ve aşama yazımı çıkış kodunu etkilemez: hatası günlüğe düşer, karar yalnız kapınındır.
+  try { O.kapiGunlugu(sid, g?.trigger, kapi); } catch (e) { O.logla('compact-oncesi', e?.message || e); }
   if (kapi.engelle) {
     basildi = true;
     process.stderr.write(kapiMesaji(kapi) + '\n', () => process.exit(2));
@@ -31,6 +34,7 @@ try {
     process.exit(0);
   }
   const olay = O.olayAnahtari(d.yol);
+  try { O.asamaBasladi(sid, g?.trigger, kapi.olcum, olay?.kimlik); } catch (e) { O.logla('compact-oncesi', e?.message || e); }
   const sonuc = O.dokumTopla(d.yol);
   O.durumYaz(sid, g.trigger, sonuc, olay);
   O.temizlik(O.durumKok(), { haric: O.oturumAdi(sid) });

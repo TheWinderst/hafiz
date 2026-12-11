@@ -80,7 +80,7 @@ test('kurulum: kapı dosyası kopyalanır, 408000 önerilir; kurulu kanca 408000
   const kanca = tetik => spawnSync(process.execPath, [path.join(o.hedef, 'compact-oncesi.mjs')], { env: o.env, input: JSON.stringify({ ...girdiKapi, trigger: tetik }), encoding: 'utf8', timeout: 15000 });
   const engel = kanca('auto');
   assert.equal(engel.status, 2); assert.equal(engel.stdout, ''); assert.match(engel.stderr, /^Hafız: compact 380 bine kadar bekletildi \(ölçüm 377k\)\.\n$/);
-  assert.ok(!fs.existsSync(path.join(o.claude, 'hafiz-durum')));
+  assert.deepEqual(fs.readdirSync(path.join(o.claude, 'hafiz-durum')).filter(x => x !== '.hafiz-durum'), ['kapi.jsonl']);
   const elle = kanca('manual');
   assert.equal(elle.status, 0); assert.match(elle.stdout, /^ÖZET TALİMATI/);
   assert.equal(kos(o, 'uninstall.mjs').status, 0);

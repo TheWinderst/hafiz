@@ -287,8 +287,9 @@ test('bağlı oturum: görev tanımı ve başka oturumdan gelen mesajlar (kuyruk
   ]);
   const s = O.dokumTopla(yol);
   assert.equal(s.gorev, gorev);
-  assert.deepEqual(s.mesajlar.map(m => [m.metin, m.es]), [
-    ['Ek karar (Ayşe 30.11): eşik 140 bin olacak.', 'Ana oturum'], ['Karar: A uygulanacak; B bekleyecek.', 'Ana oturum']
+  assert.deepEqual(s.mesajlar.map(m => [m.metin, m.es, m.rol]), [
+    ['Ek karar (Ayşe 30.11): eşik 140 bin olacak.', 'Ana oturum', undefined], ['Karar: A uygulanacak; B bekleyecek.', 'Ana oturum', undefined],
+    ['Başlıyorum.', undefined, 'asistan']
   ]);
   assert.match(s.iz.oturumlar, new RegExp(`^ana = ${OTURUM_A} \\(working\\)$`));
   const p1 = O.parcaMetni(1, veri(s.mesajlar, { gorev: s.gorev, iz: s.iz }), 'bagli1');
@@ -388,12 +389,15 @@ test('uçtan uca: PreCompact izi kayda yazar, son parça izi basar; her çıktı
   const c = [1, 2, 3].map(n => calistir(YUKLE, { ...g, source: 'compact', hook_event_name: 'SessionStart' }, ['--parca', String(n)]));
   for (const r of c) { assert.equal(r.kod, 0); assert.equal(r.hata, ''); assert.ok(say(r.cikti) <= 9500); }
   assert.ok(c[0].cikti.includes('Yapma, önce yedek al.') && c[0].cikti.includes('Sayaç 400 bin göstersin, kısaltma 370 binde olsun.'));
+  // Asistanın son sözü artık son mesajlar arasında birebir basılır; izde ayrıca tekrarlanmaz.
+  assert.ok(/── \S+ · asistan \(sen\) ──\nYedeği aldım, testleri güncelliyorum\.\n/.test(c[0].cikti));
   assert.ok(c[0].cikti.includes("Bu oturumda açılan skill'ler (yeni → eski): route."));
   assert.equal(c[1].cikti, '');
   const p3 = c[2].cikti;
   assert.ok(p3.startsWith('SÜREN İŞİN İZİ '));
   for (const parca of ['[x] 1. Sayaç payda ayrımı', '[>] 2. Testleri güncelle', '[ ] 3. Raporu yaz', '- Agent "Belge doğrulama" · c0ffee1234567890a · compact anında sürüyordu',
-    '- /tmp/proje/register.js', 'Yedeği aldım, testleri güncelliyorum.']) assert.ok(p3.includes(parca), parca);
+    '- /tmp/proje/register.js']) assert.ok(p3.includes(parca), parca);
+  assert.ok(!p3.includes('Yedeği aldım, testleri güncelliyorum.'));
   assert.ok(!fs.existsSync(path.join(DURUM, 'hata.log')), 'hata günlüğü boş olmalı');
 });
 

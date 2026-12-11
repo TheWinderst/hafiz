@@ -1,0 +1,8 @@
+{
+  "name": "hafiz-serit",
+  "version": "1.0.0",
+  "description": "Compact sırasında mesaj kutusunun üstünde geçen ve beklenen süreyi, bitince de nelerin korunduğunu gösteren ince şerit.",
+  "author": { "name": "Hafız katkıcıları" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

@@ -67,7 +67,13 @@ test('örnek yerel nesne ortamı, yolu ve metinleri değiştirir; hatalı tipler
     }
   };\n`);
   const { once, sonra } = o.kancalar(projeler, 'ÖRNEK SON MESAJLAR\nÖRNEK SON MESAJLAR\n<pasted_content>abc</pasted_content>');
-  assert.equal(once, 'ÖRNEK ÖZET TALİMATI\n');
+  // Yerel talimat kalır; dil, uzunluk hedefi ve tekrar etmeme satırları çekirdekten eklenir.
+  const talimat = once.trimEnd().split('\n');
+  assert.equal(talimat[0], 'ÖRNEK ÖZET TALİMATI');
+  assert.equal(talimat.length, 4);
+  assert.match(talimat[1], /^Özeti Türkçe yaz/);
+  assert.match(talimat[2], /8\.000-10\.000 karakter/);
+  assert.match(talimat[3], /tekrarlama/);
   assert.match(sonra, /^ÖRNEK SON MESAJLAR\n/);
   assert.match(sonra, /› ÖRNEK SON MESAJLAR\n› ÖRNEK SON MESAJLAR\n\[alıntı 3\]/);
   assert.match(fs.readFileSync(path.join(durum, SID, 'son-mesajlar.md'), 'utf8'), /^# Kullanıcının son mesajları /);
