@@ -1921,12 +1921,42 @@ function gunlukOku(ad) {
   } catch { return []; }
 }
 
-// Son GUNLUK.ornek olayın ortanca süresi (saniye); olay yoksa GUNLUK.beklenen.
-export function beklenenSure() {
-  const s = gunlukOku('olaylar.jsonl').map(x => x.sureSn).filter(v => Number.isFinite(v) && v >= 0).slice(-GUNLUK.ornek).sort((a, b) => a - b);
-  if (!s.length) return GUNLUK.beklenen;
+export function compactOlaylari() {
+  return gunlukOku('olaylar.jsonl').filter(x => typeof x === 'object' && !Array.isArray(x));
+}
+
+function sonSureler(olaylar) {
+  return olaylar.map(x => x.sureSn).filter(v => Number.isFinite(v) && v >= 0).slice(-GUNLUK.ornek);
+}
+
+function sureOrtancasi(sureler) {
+  if (!sureler.length) return null;
+  const s = [...sureler].sort((a, b) => a - b);
   const o = s.length >> 1;
-  return Math.round(s.length % 2 ? s[o] : (s[o - 1] + s[o]) / 2);
+  return s.length % 2 ? s[o] : (s[o - 1] + s[o]) / 2;
+}
+
+// Son GUNLUK.ornek olayın ortanca süresi (saniye); olay yoksa GUNLUK.beklenen.
+export function beklenenSure(sureler = sonSureler(compactOlaylari())) {
+  return Math.round(sureOrtancasi(sureler) ?? GUNLUK.beklenen);
+}
+
+function sureKarnesi(sureler) {
+  const son10 = sureler.slice(-10);
+  return { gecen: son10.at(-1) ?? null, ortanca10: sureOrtancasi(son10), son10 };
+}
+
+const BOS_KALEMLER = { kullaniciKarar: false, asistanKarar: false, sonMesaj: false, isler: false, ozet: false };
+
+function kayitKalemleri(kayit, ozet = false) {
+  if (!kayit) return { ...BOS_KALEMLER, ozet };
+  return {
+    kullaniciKarar: dizi(kayit.iz?.kararlar).length,
+    asistanKarar: dizi(kayit.iz?.asistanKararlar).length,
+    sonMesaj: kayit.mesajlar.length,
+    isler: dizi(kayit.iz?.isciler).filter(x => x && !x.bitti && x.kimlik).length,
+    ozet
+  };
 }
 
 export function asamaYolu(sid) { return path.join(oturumKlasoru(sid), 'asama.json'); }
@@ -1938,12 +1968,37 @@ export function asamaOku(sid) {
 // 'bitti' kaydına aynen taşınır (okuyan eski bir 'bitti'yi yeni sıkıştırmaya ait sanmaz).
 export function asamaBasladi(sid, trigger, onTokens, olay = null) {
   const ts = new Date().toISOString();
+  const sureler = sonSureler(compactOlaylari());
   const v = {
     asama: 'basladi', olay: typeof olay === 'string' && olay ? olay : `${ts}-${crypto.randomBytes(4).toString('hex')}`,
-    ts, tetik: tetikAdi(trigger), onTokens: sayiYaDaNull(onTokens), beklenenSn: beklenenSure(), sonuc: null
+    ts, tetik: tetikAdi(trigger), onTokens: sayiYaDaNull(onTokens), beklenenSn: beklenenSure(sureler), sonuc: null,
+    kalemler: { ...BOS_KALEMLER }, karne: sureKarnesi(sureler)
   };
   atomikYaz(asamaYolu(sid), JSON.stringify(v, null, 1));
   return v;
+}
+
+// İlk dört kalem aynı durum kaydına yazılır. O kayıt saklanınca sayaçlarını birlikte yayımla.
+export function asamaKalemleri(sid, olay, kayit) {
+  const once = asamaOku(sid);
+  if (!olay || once?.asama !== 'basladi' || once.olay !== olay) return;
+  atomikYaz(asamaYolu(sid), JSON.stringify({ ...once, kalemler: kayitKalemleri(kayit) }, null, 1));
+}
+
+const kirpMetin = (m, n) => m.slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
+// Defter alanları ayrı hata sınırında: biri atarsa 'bitti' kaydı ve olay günlüğü yine yazılır.
+function defterSonucu(kayit, kalemler) {
+  try {
+    return {
+      kararlar: defterKararlari(kayit?.iz?.kararlar).map(m => kirpMetin(m, 500)),
+      asistanKararlari: defterKararlari(kayit?.iz?.asistanKararlar).map(m => kirpMetin(m, 200)),
+      isSayisi: kalemler?.isler || 0
+    };
+  } catch (e) { logla('asama', e?.message || e); return { kararlar: [], asistanKararlari: [], isSayisi: 0 }; }
+}
+
+function defterKararlari(kararlar) {
+  return dizi(kararlar).filter(x => typeof x?.metin === 'string' && x.metin.trim()).slice(0, 12).map(x => x.metin);
 }
 
 // PostCompact: compact bitti; süre başlangıç kaydından gelir. Sayılar PreCompact'ın yazdığı kayıttan, geri basımın
@@ -1955,7 +2010,10 @@ export function asamaBitti(sid, trigger, ozet, simdi = new Date(), yol = null) {
   const bas = basladi ? Date.parse(once.ts) : NaN;
   let sureSn = Number.isFinite(bas) ? Math.round((simdi.getTime() - bas) / 100) / 10 : null;
   if (sureSn !== null && (sureSn < 0 || sureSn > GUNLUK.sureTavani)) sureSn = null;
-  let kayit = durumOku(sid);
+  const hamKayit = durumOku(sid);
+  let kalemler = { ...BOS_KALEMLER, ozet: true };
+  try { kalemler = kayitKalemleri(hamKayit, true); } catch (e) { logla('asama', e?.message || e); }
+  let kayit = hamKayit;
   if (kayit && yol) { try { kayit = korunaniAyikla(kayit, korunanUuidler(yol, kayit)); } catch {} }
   let sayilar = { kullaniciMesaj: 0, asistanMesaj: 0, kirpikMesaj: 0, dusenMesaj: 0 };
   try { sayilar = basimSayilari(kayit, sid); } catch (e) { logla('asama', e?.message || e); }
@@ -1967,7 +2025,13 @@ export function asamaBitti(sid, trigger, ozet, simdi = new Date(), yol = null) {
   const tetik = tetikAdi(trigger) ?? once?.tetik ?? null;
   const onTokens = basladi ? sayiYaDaNull(once.onTokens) : null;
   const olay = basladi && typeof once.olay === 'string' ? once.olay : null;
-  const v = { asama: 'bitti', olay, ts: simdi.toISOString(), tetik, onTokens, beklenenSn: once?.beklenenSn ?? beklenenSure(), sonuc };
+  const oncekiKarne = basladi ? once.karne : null;
+  const sureler = oncekiKarne && once.beklenenSn != null ? [] : sonSureler(compactOlaylari());
+  const v = {
+    asama: 'bitti', olay, ts: simdi.toISOString(), tetik, onTokens, beklenenSn: once?.beklenenSn ?? beklenenSure(sureler),
+    kalemler, karne: oncekiKarne ?? sureKarnesi(sureler),
+    sonuc: { ...sonuc, ...defterSonucu(kayit, kalemler) }
+  };
   try { atomikYaz(asamaYolu(sid), JSON.stringify(v, null, 1)); } catch (e) { logla('asama', e?.message || e); }
   gunlukEkle('olaylar.jsonl', {
     tsBaslangic: Number.isFinite(bas) ? once.ts : null, tsBitis: v.ts, sureSn, tetik, onTokens, oturum: oturumAdi(sid),

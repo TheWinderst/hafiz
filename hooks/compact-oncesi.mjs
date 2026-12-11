@@ -34,9 +34,13 @@ try {
     process.exit(0);
   }
   const olay = O.olayAnahtari(d.yol);
-  try { O.asamaBasladi(sid, g?.trigger, kapi.olcum, olay?.kimlik); } catch (e) { O.logla('compact-oncesi', e?.message || e); }
+  let asama;
+  try { asama = O.asamaBasladi(sid, g?.trigger, kapi.olcum, olay?.kimlik); } catch (e) { O.logla('compact-oncesi', e?.message || e); }
   const sonuc = O.dokumTopla(d.yol);
-  O.durumYaz(sid, g.trigger, sonuc, olay);
+  const kayit = O.durumYaz(sid, g.trigger, sonuc, olay);
+  if (asama) {
+    try { O.asamaKalemleri(sid, asama.olay, kayit); } catch (e) { O.logla('compact-oncesi', e?.message || e); }
+  }
   O.temizlik(O.durumKok(), { haric: O.oturumAdi(sid) });
 } catch (e) {
   O.logla('compact-oncesi', e?.message || e);

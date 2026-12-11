@@ -1,0 +1,8 @@
+{
+  "name": "hafiz-defter",
+  "version": "1.0.0",
+  "description": "Konuşma kısaltmasının ilerlemesini, saklanan kararları ve süre karnesini bir panelde gösterir.",
+  "author": { "name": "Hafız katkıcıları" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

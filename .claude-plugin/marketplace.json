@@ -4,7 +4,7 @@
     "name": "Hafız katkıcıları"
   },
   "metadata": {
-    "description": "Hafız için isteğe bağlı modlar: bağlam sayacı, süren işin izi ve kısaltma şeridi."
+    "description": "Hafız modları: bağlam sayacı, süren işin izi, kısaltma defteri ve şerit."
   },
   "plugins": [
     {
@@ -16,6 +16,11 @@
       "name": "hafiz-iz",
       "source": "./mod/hafiz-iz",
       "description": "Kısaltma sonrası süren işin izini (son mesajlar, görev listesi, verilen işler) sistem istemine ekler."
+    },
+    {
+      "name": "hafiz-defter",
+      "source": "./mod/hafiz-defter",
+      "description": "Kısaltmanın aşamalarını, korunan kararları ve süre karnesini gösteren varsayılan panel."
     },
     {
       "name": "hafiz-serit",

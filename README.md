@@ -135,7 +135,8 @@ Varsayılan olarak her konuşmanın `~/.claude/hafiz-durum/<konuşma>/` klasör�
 Aynı klasörde ayrıca:
 
 - `son-mesajlar-<tarih>.json`: her kısaltmanın son mesajlar kaydının kopyası; en son beşi tutulur.
-- `asama.json`: kısaltmanın aşaması; bir arayüz bunu okuyarak bekleme ekranı gösterebilir. Kısaltma başlarken `{ "asama": "basladi", "olay", "ts", "tetik", "onTokens", "beklenenSn", "sonuc": null }`, bitince `"asama": "bitti"` ve `"sonuc": { "sureSn", "kullaniciMesaj", "asistanMesaj", "kirpikMesaj", "dusenMesaj", "kullaniciKarar", "asistanKarar" }` yazılır. `olay` bu kısaltmanın kimliğidir; `bitti` kaydı aynı kimliği taşır, okuyan arayüz eski bir `bitti` kaydını yeni kısaltmaya ait sanmaz ve 15 dakikadan eski `basladi` kaydını bayat sayar. Mesaj sayıları geri basımda gerçekten basılanı yazar: `kirpikMesaj` baş ve sonu tutularak kırpılan, `dusenMesaj` parçalara hiç sığmayan mesaj sayısıdır. `beklenenSn`, olay günlüğündeki son 20 kısaltmanın ortanca süresidir (kayıt yoksa 100). Dosya her seferinde bütün olarak yer değiştirir; yazılamazsa kısaltma yine sürer.
+- `asama.json` kısaltmanın aşamasını tutar. Başlangıç kaydında `asama: "basladi"`, `olay`, `ts`, `tetik`, `onTokens`, `beklenenSn` ve `sonuc: null` bulunur. `kalemler`, son mesajların, iki karar listesinin, süren işlerin ve özetin kaydedilip kaydedilmediğini gösterir. Bir kalemde `false` bekliyor demektir. Sayı varsa o kadar kayıt saklanmıştır. `karne`, önceki geçerli sürelerin `gecen`, `ortanca10` ve eskiden yeniye `son10` değerlerini tutar. `beklenenSn`, son 20 geçerli sürenin yuvarlanmış ortancasıdır (kayıt yoksa 100).
+- Bitişte aynı `olay` kimliğiyle `asama: "bitti"` yazılır. `sonuc` süreyi (`sureSn`), geri basılan kullanıcı ve asistan mesajı sayılarını, başı ve sonu tutularak kırpılan (`kirpikMesaj`) ve sığmayan (`dusenMesaj`) mesaj sayılarını, karar sayılarını, en yeni 12'şer karar metnini (`kararlar`, `asistanKararlari`) ve süren işçi sayısını (`isSayisi`) tutar. Asistan kararları en çok 200 karakterdir. Karar metinleri ortak olay günlüğüne yazılmaz. Dosya her güncellemede atomik olarak yer değiştirir ve yazılamazsa kısaltma sürer.
 
 Durum kökünde iki günlük bulunur; ikisi de yalnız zaman, oturum kimliği, tetik (`auto`/`manual`), karar ya da neden kodu ve sayılar tutar, mesaj ya da özet içeriği yazılmaz. Her biri 2 MB ya da son 2.000 satırla sınırlıdır ve temizlik sırasında da budanır. Budama bir kilit dosyasıyla (`<günlük>.kilit`) yapılır: kilit başka süreçteyse budama atlanır, satır yine eklenir; 30 saniyeden eski kilit bayat sayılıp silinir. Budama sırasında başka oturumun eklediği satırlar korunur:
 
@@ -264,13 +265,33 @@ claude plugin validate mod/hafiz-iz --strict
 
 İlk komut modun 15 sınamasını gerçek çalışma ortamında koşar. `npm test` ise aynı modun etiket davranışını ve temel akışını Node içinde, taklit bir ortamla sınar (Node bu sürümde TypeScript dosyası çalıştıramıyorsa o sınamalar atlanır).
 
-## Kısaltma şeridi modu (isteğe bağlı)
+## Kısaltma ekranı
+
+### Defter (varsayılan)
+
+Kısaltma başladığında **Hafız defteri** paneli açılır. Sayaç kısaltma sırasında amber, bitince turkuazdır. Kararlar, son mesajlar ve süren işler kaydedildikçe satırlarına onay işareti gelir. Kısaltma bitince kullanıcının ve asistanın en yeni kararları açılır. Paneli kapattıktan sonra `/defter` ile yeniden açabilirsiniz.
+
+Süre karnesi bir önceki kısaltmanın süresini ve son 10 geçerli sürenin ortancasını gösterir. Çubuklarda en yeni süre sağdadır. Kısaltma bitince kendi çubuğu turkuaz görünür. İlk kısaltmada geçmiş satırı görünmez. Son 20 kısaltmanın tarihini, süresini, tetik türünü, kısaltma öncesi jeton ve kırpılan veya düşen mesaj sayılarını `node hooks/hafiz-karne.mjs` ile görebilirsiniz.
+
+```sh
+claude plugin marketplace add ./
+claude plugin install hafiz-defter@hafiz --scope user
+```
+
+Ardından `/reload-plugins` çalıştırın ya da konuşmayı yeniden açın. Şerit kuruluysa `claude plugin disable hafiz-serit@hafiz --scope user` ile kapatabilirsiniz. Defter'i kaldırmak için `claude plugin uninstall hafiz-defter@hafiz --scope user` kullanın. Dar terminalde otomatik panelin oturması için alan gerekebilir. `/defter` komutuyla doğrudan açabilirsiniz.
+
+```sh
+claude plugin test mod/hafiz-defter
+claude plugin validate mod/hafiz-defter
+```
+
+### Şerit (seçenek)
 
 Konuşma kısaltılırken istem kutusunun üstünde tek satırlık bir şerit gösterir: `Hafız topluyor  0:42 / ~1:40`. Sağdaki süre, son kısaltmaların ortanca süresinden gelen tahmindir (kayıt yoksa 100 saniye). Kısaltma bitince şerit 20 saniye boyunca sonucu söyler: `Toplandı · 1:38 · 20 mesaj, 4 kararın, 6 kararım yerinde`; uzun olduğu için baş ve sonu tutularak kısaltılan mesaj varsa onu da yazar. Kısaltma başarısız olur ya da atlanırsa 10 saniye `Toplanamadı` görünür. Alt ajan kısaltmalarında ve görünmeyen ön hazırlıkta şerit çıkmaz.
 
 Mod yalnız okur: sayıları Hafız'ın durum klasöründeki `asama.json` dosyasından alır, hiçbir dosya yazmaz, ağa çıkmaz. Dosya yoksa ya da eski bir kısaltmadan kalmışsa süre yine görünür, sayı yazılmaz.
 
-### Şeridi kurma, kaldırma, doğrulama
+#### Şeridi kurma, kaldırma, doğrulama
 
 ```sh
 claude plugin marketplace add ./

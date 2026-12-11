@@ -222,14 +222,14 @@ test('K6 aşama: PreCompact "basladi", PostCompact "bitti" ve sonuc yazar; bekle
   calistir(ONCESI, { session_id: 'k6', transcript_path: yol, trigger: 'manual' }, [], env);
   const asama = path.join(dizin, 'k6', 'asama.json');
   let a = JSON.parse(fs.readFileSync(asama, 'utf8'));
-  assert.deepEqual(Object.keys(a).sort(), ['asama', 'beklenenSn', 'olay', 'onTokens', 'sonuc', 'tetik', 'ts']);
+  assert.deepEqual(Object.keys(a).sort(), ['asama', 'beklenenSn', 'kalemler', 'karne', 'olay', 'onTokens', 'sonuc', 'tetik', 'ts']);
   assert.deepEqual([a.asama, a.tetik, a.beklenenSn, a.sonuc], ['basladi', 'manual', 100, null]);
   const olayKimligi = a.olay;
   assert.ok(typeof olayKimligi === 'string' && olayKimligi.length > 0);
   calistir(KAYDET, { session_id: 'k6', transcript_path: yol, trigger: 'manual', compact_summary: 'özet' }, [], env);
   a = JSON.parse(fs.readFileSync(asama, 'utf8'));
   assert.equal(a.asama, 'bitti'); assert.equal(a.tetik, 'manual'); assert.equal(a.olay, olayKimligi, 'bitti aynı olayın kimliğini taşır');
-  assert.deepEqual(Object.keys(a.sonuc).sort(), ['asistanKarar', 'asistanMesaj', 'dusenMesaj', 'kirpikMesaj', 'kullaniciKarar', 'kullaniciMesaj', 'sureSn']);
+  assert.deepEqual(Object.keys(a.sonuc).sort(), ['asistanKarar', 'asistanKararlari', 'asistanMesaj', 'dusenMesaj', 'isSayisi', 'kararlar', 'kirpikMesaj', 'kullaniciKarar', 'kullaniciMesaj', 'sureSn']);
   assert.deepEqual([a.sonuc.kullaniciMesaj, a.sonuc.asistanMesaj, a.sonuc.asistanKarar], [1, 1, 1]);
   assert.ok(!fs.readdirSync(path.join(dizin, 'k6')).some(x => x.includes('.tmp')), 'atomik yazımdan artık kalmaz');
   // Ortanca: son 20 olay (en eski 5'i dışarıda kalır).
