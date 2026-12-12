@@ -11,6 +11,8 @@ Claude Code uzun bir konuşmayı kısalttığında bazı ayrıntılar özette ka
 3. Kısaltma bittiğinde oluşan özeti arşivler. Aynı konuşmanın en son beş özeti tutulur.
 4. Konuşma yeniden açıldığında saklanan mesajları üç ayrı parça halinde geri verir. Açılmış becerilerin adlarını da hatırlatır.
 
+Claude tarafında son mesajlarda zaten görünen kararlar için kullanıcı ve asistan başına en çok iki hatırlatma kalır. Yer darsa bu tekrarlar da atlanır. Karar arşivi değişmez. Süren işlerin ayrıntıları sığmadığında önce adları kısalır, gerekirse yalnız kimlikleri gösterilir. Böylece sonucun gelip gelmediğini kontrol edebilirsiniz.
+
 Bu paket, kişiye ait notlar, hesaplar veya ayrı bir hafıza sistemi içermez. Mevcut konuşma geçmişinizi değiştirmez.
 
 ## Kurulum
@@ -313,7 +315,9 @@ Codex'te üç kanca çalışır:
 
 1. **PreCompact:** kısaltma başlamadan önce, Codex'in oturum kaydından (`sessions` altındaki `rollout-*.jsonl`) kullanıcının son mesajlarını sondan okuyup saklar. Codex'in kullanıcı adına eklediği metinler (`AGENTS.md`, `environment_context` vb.) atılır; görsel ve ek dosyalar kısa bir notla gösterilir; yanıt notlarında seçilen metin ile istek düz yazıya çevrilir. Açık beceri adlarını da toplar.
 2. **PostCompact:** kayıtta düz metin bir özet varsa son beş özeti arşivler.
-3. **SessionStart (yalnız `compact`):** saklanan mesajları ek bağlam olarak, en yenisi üstte olacak biçimde geri verir. Toplam en çok `parcaSayisi × parcaKarakter` (ilk değerle 28.500) karakterdir; sığmayan eski mesaj yarım basılmaz, bütün düşer ve tam listesi arşivdeki `son-mesajlar.md` dosyasında kalır; son `sonMesajAdedi` mesaj hiç düşmez, gerekirse baş ve sonu tutularak kırpılıp işaretlenir. Sığmayan mesajlardaki karar ve düzeltme cümleleri (Türkçe ve İngilizce) sonda ayrı bir blokta birebir basılır. `hafiz-ayar.json` içindeki isteğe bağlı `ekSatir` (en çok 500 karakter) her geri basımın başına kalıcı bir hatırlatma satırı ekler.
+3. **SessionStart (yalnız `compact`):** Saklanan mesajları en yenisi üstte olacak biçimde geri verir. Toplam sınır `parcaSayisi × parcaKarakter` (varsayılan 28.500) karakterdir. Sığmayan eski mesajlar bütün olarak düşer. Saklanan liste `son-mesajlar.md` dosyasında kalır. `hafiz-ayar.json` içindeki isteğe bağlı `ekSatir` (en çok 500 karakter) her geri basımın başına bir hatırlatma ekler.
+
+Codex, sığmayan mesajlardan ve uzun mesajların kırpılan ortasından en çok üçer karar cümlesini yer elverdiğince sona ekler. Kırpma öncesi tarama, maskelemeden sonra en çok 262.144 karakterlik mesajlarda yapılır. Her iki uygulamada da kısa seçimler ve yasaklar karar listesine girebilir. Alıntı satırları ve Markdown kod blokları kullanıcı kararı sayılmaz.
 
 ### Kurulum
 

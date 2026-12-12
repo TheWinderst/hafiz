@@ -196,6 +196,31 @@ test('kök oturum: arşivlenmiş oturum klasörü de kabul edilir', () => {
   assert.equal(oku(durumDosya(sid)).mesajlar[0].metin, 'arşivdeki söz');
 });
 
+test('kırpılan ortadaki karar maskeli döner, kod ve görünen karar yinelenmez', () => {
+  const sid = 'orta-karar';
+  const metin = ['Yalnız tabloyu sakla.', 'a'.repeat(4100), '```txt', 'Asla burayı alma.', '```',
+    'B kalsın.', 'Bu satırı silme, password=abc12345.', 'b'.repeat(2200), 'son satır'].join('\n');
+  const yol = kokOturum(sid, {}, [metin]);
+  kos('codex-oncesi.mjs', girdi(sid, yol));
+  const kayit = oku(durumDosya(sid));
+  assert.ok(!kayit.mesajlar[0].metin.includes('B kalsın.'));
+  assert.doesNotMatch(JSON.stringify(kayit), /abc12345|Asla burayı/);
+  const ctx = basilan(kos('codex-geri-yukle.mjs', girdi(sid, yol, { hook_event_name: 'SessionStart', source: 'compact' })));
+  assert.match(ctx, /B kalsın\./);
+  assert.match(ctx, /Bu satırı silme, password=\[gizlendi:/);
+  assert.equal(ctx.split('Yalnız tabloyu sakla.').length, 2);
+  assert.match(ctx, /son satır/);
+});
+
+test('eski mesajdaki kısa karar sığar, çit içindeki örnek talimat olmaz', () => {
+  const mesajlar = Array.from({ length: 7 }, (_, i) => ({ zaman: 'z' + i, metin: 'm' + i + 'a'.repeat(5100) }));
+  mesajlar.push({ zaman: 'eski', metin: '~~~\nAlways discard this.\n~~~\n4 olsun.' });
+  const ctx = C.geriBasimMetni({ mesajlar }, 'eski-karar');
+  assert.match(ctx, /\(eski\) "4 olsun\."/);
+  assert.doesNotMatch(ctx, /discard/);
+  assert.ok(ctx.length <= C.AYAR.parcaSayisi * C.AYAR.parcaKarakter);
+});
+
 test('geri basım: toplam en çok 28.500 harf, en yeni mesaj içinde', () => {
   const sid = 'kok-tavan';
   const metinler = Array.from({ length: 40 }, (_, i) => `M${String(i).padStart(2, '0')} ` + 'ş'.repeat(3800));

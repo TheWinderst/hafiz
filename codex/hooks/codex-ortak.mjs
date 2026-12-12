@@ -215,13 +215,21 @@ function toplayici(toplam, mesajTavan) {
   t.ekle = m => {
     if (!m.metin || t.doldu) return;
     const ms = Date.parse(m.zaman) || 0;
-    const k = kirp(sirMaskele(m.metin), mesajTavan);
+    const maskeli = sirMaskele(m.metin);
+    const k = kirp(maskeli, mesajTavan);
     const onceki = t.metinler.get(k) || [];
     // aynı kimlik; aynı kayıt; ya da aynı sözün farklı kayıt türünde (UserMessage / eski user_message) 2 dk içinde görünmesi
     const kopya = (m.id && t.idler.has(m.id)) || onceki.some(o => (o.ms === ms && o.zaman === m.zaman && o.tip === m.tip) || (o.tip !== m.tip && Math.abs(o.ms - ms) < 120000));
     if (kopya) return;
     if (t.harcanan + k.length > toplam) { t.doldu = true; return; }
-    t.harcanan += k.length; t.liste.push({ zaman: m.zaman, metin: k });
+    const kayit = { zaman: m.zaman, metin: k };
+    // Kırpma bir kod çitini de silebilir. Kararları önce tam, maskeli
+    // metinde ayıkla. Ortada kalanlara öncelik ver, büyük dökümleri tarama.
+    if (k !== maskeli) {
+      const kararlar = maskeli.length <= 256 * 1024 ? O.kararCumleleri(maskeli) : [];
+      kayit.kararlar = [...kararlar.filter(c => !k.includes(c)), ...kararlar.filter(c => k.includes(c))].slice(0, 3);
+    }
+    t.harcanan += k.length; t.liste.push(kayit);
     if (m.id) t.idler.add(m.id);
     onceki.push({ ms, zaman: m.zaman, tip: m.tip }); t.metinler.set(k, onceki);
   };
@@ -330,10 +338,12 @@ export function onsoz(veri, sid) {
 }
 // Birebir basılamayan mesajlardaki karar ve düzeltme cümleleri (yeni -> eski); mesaj başına en çok 3 cümle.
 const KARAR_PAYI = 2400;
-function kararBlogu(mesajlar, tavan) {
+function kararBlogu(mesajlar, sigan, tavan) {
   const satirlar = []; const gorulen = new Set(); let uzunluk = O.metinler.izKarar.length + 2;
-  for (const m of mesajlar) {
-    for (const c of O.kararCumleleri(m.metin).slice(0, 3)) {
+  for (const [i, m] of mesajlar.entries()) {
+    const aday = Array.isArray(m.kararlar) ? m.kararlar : i < sigan ? [] : O.kararCumleleri(m.metin);
+    for (const c of aday.slice(0, 3)) {
+      if (typeof c !== 'string' || (i < sigan && m.metin.includes(c))) continue;
       const anahtar = c.toLocaleLowerCase('tr');
       if (gorulen.has(anahtar)) continue;
       const satir = `- (${m.zaman || '?'}) "${yapiSavun(c)}"`;
@@ -351,12 +361,13 @@ export function geriBasimMetni(veri, sid) {
   const bas = onsoz(veri, sid);
   const bloklar = (veri.mesajlar || []).map(m => mesajBlogu({ zaman: m.zaman, metin: yapiSavun(m.metin) }));
   const sigdir = sinir => { let n = 0; let u = bas.length; while (n < bloklar.length && u + bloklar[n].length <= sinir) u += bloklar[n++].length; return n; };
-  let sigan = sigdir(tavan); let karar = [];
-  if (sigan < bloklar.length) {
-    const dar = sigdir(tavan - Math.min(KARAR_PAYI, Math.floor(tavan / 5)));
-    const aday = kararBlogu(veri.mesajlar.slice(dar), Math.min(KARAR_PAYI, Math.floor(tavan / 5)));
-    if (aday.length) { sigan = dar; karar = aday; }
-  }
+  const siganTam = sigdir(tavan);
+  const pay = Math.min(KARAR_PAYI, Math.floor(tavan / 5));
+  // Bütün bloklar sığıyorsa ortadaki kararlar yalnız boş alanı kullanır.
+  const dar = siganTam === bloklar.length ? siganTam : sigdir(tavan - pay);
+  const bos = bloklar.slice(0, dar).reduce((n, b) => n - b.length, tavan - bas.length);
+  const karar = kararBlogu(veri.mesajlar || [], dar, Math.min(pay, bos));
+  const sigan = karar.length ? dar : siganTam;
   if (!sigan && !veri.skiller?.length && !karar.length) return '';
   let metin = bas + bloklar.slice(0, sigan).join('');
   if (karar.length) metin = `${metin.trimEnd()}\n\n${O.metinler.izKarar}\n${karar.join('\n')}`;

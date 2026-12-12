@@ -234,6 +234,47 @@ test('kararlar: kullanıcının karar ve düzeltme cümleleri oturumun bütünü
   assert.ok(m.indexOf('karar 0 olmalı') < m.indexOf('karar 19 olmalı'), 'sıra yeni → eski kalır');
 });
 
+test('kısa seçim ve yasaklar sayılarını kaybetmeden karar listesine girer', () => {
+  const yol = transkript('kisa-karar', [kullanici('3 olsun.'), kullanici('Silme!'),
+    kullanici('B kalsın'), kullanici('Approved.'), kullanici('Nasıl?'), kullanici('Olsun mu?')]);
+  assert.deepEqual(O.izTopla(yol).kararlar.map(x => x.metin), ['Approved.', 'B kalsın', 'Silme!', '3 olsun.']);
+  assert.deepEqual(O.kararCumleleri('250 satır olacak. 2) Sınırı değiştirme.'), ['250 satır olacak.', 'Sınırı değiştirme.']);
+});
+
+test('kod çitleri, alıntılar ve bilgi notları talimat sayılmaz', () => {
+  const metin = ['Bu sürümü gördüm, bilgin olsun.', '> Dokunma.', '````txt', 'Asla gönderme.',
+    '```', 'İlk dosyayı silme.', '````', '~~~', 'Always skip this.', '~~~', 'Yalnız raporu sakla.'].join('\n');
+  assert.deepEqual(O.kararCumleleri(metin), ['Yalnız raporu sakla.']);
+  assert.deepEqual(O.kararCumleleri('Yayın yapma, bilgin olsun.'), ['Yayın yapma, bilgin olsun.']);
+});
+
+test('iz tekrarları azaltır, aynı zamandaki eksik kararı ve başka rolün sözünü korur', () => {
+  const kararlar = Array.from({ length: 8 }, (_, i) => ({ zaman: 'z' + i, metin: `Grup ${i} aynı kalacak.` }));
+  const mesajlar = kararlar.map(x => ({ ...x }));
+  mesajlar[6] = { zaman: 'z6', kirpik: true, uzunluk: 6700, metin: 'baş […] son' };
+  mesajlar[7].rol = 'asistan';
+  const iz = { kararlar, asistanKararlar: [kararlar[7]] };
+  const cikti = [1, 2, 3].map(n => O.parcaMetni(n, { mesajlar, iz }, 'tekrar')).join('');
+  const blok = cikti.split(O.metinler.izKarar)[1].split(O.metinler.izAsistanKarar)[0];
+  assert.match(blok, /Grup 0.*\n.*Grup 1.*\n.*Grup 6.*\n.*Grup 7/);
+  assert.doesNotMatch(blok, /Grup [2345]/);
+  assert.equal(iz.kararlar.length, 8);
+});
+
+test('dar izde açık işlerin kimlikleri ve çalışan adım, uzun çıktı yollarından önce gelir', () => {
+  const isciler = Array.from({ length: 14 }, (_, i) => ({
+    tur: 'Task', kimlik: 'is-' + String(i).padStart(3, '0'), ad: 'Durum ölçümü ' + i,
+    bitti: false, cikti: '/tmp/' + 'x'.repeat(160)
+  }));
+  const iz = { isciler, plan: [{ m: '>', d: 'Sonuçları topla' }] };
+  const dar = O.izMetni(iz, 490);
+  assert.ok(dar.length <= 490);
+  assert.match(dar, /Sonuçları topla/);
+  for (const is of isciler) assert.ok(dar.includes(is.kimlik), is.kimlik);
+  assert.doesNotMatch(dar, /\/tmp\//);
+  assert.ok(O.izMetni(iz, 8000).includes(isciler[0].cikti));
+});
+
 test('iz yoksa null döner; alt ajan (yan zincir) satırları ize girmez', () => {
   assert.equal(O.izTopla(transkript('bos1', [kullanici('merhaba, bugün hava güzel')])), null);
   const yan = JSON.stringify({ ...JSON.parse(asistan([{ type: 'tool_use', id: 'y1', name: 'TodoWrite', input: { todos: [{ content: 'İŞÇİNİN PLANI', status: 'pending' }] } }])), isSidechain: true });

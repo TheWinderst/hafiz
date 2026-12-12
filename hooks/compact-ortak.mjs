@@ -101,6 +101,8 @@ const VARSAYILAN_METINLER = {
     'Delegated work (do not restart it; check its status by ID first):'
   ),
   izIsciBiten: sayi => yazi(`…ve sonucu dönmüş ${sayi} iş daha`, `…and ${sayi} more with a returned result`),
+  izAcikIsler: yazi('Sonucu görülmeyen işler (yeniden başlatmadan önce durumunu kontrol et):',
+    'Jobs with no result seen (check status before restarting):'),
   izCikti: yazi('çıktı:', 'output:'),
   izRapor: yazi('rapor:', 'report:'),
   izKarar: yazi(
@@ -114,8 +116,8 @@ const VARSAYILAN_METINLER = {
   izCagri: yazi('Compact anındaki son araç çağrıların (yeni → eski):', 'Your last tool calls before compact (newest first):'),
   izSoz: yazi('Compact öncesi son sözlerin (yeni → eski):', 'Your last words before compact (newest first):'),
   izAsistanKarar: yazi(
-    'Asistanın kararları ve sözleri (kendi mesajlarından: seçtiğin yol, verdiğin söz, reddettiğin yol; yeni → eski, son mesajlarda zaten görünenler en sonda; geçerli olanları sürdür):',
-    "Assistant's decisions and promises (from your own messages: chosen approach, promises made, rejected options; newest first, those already shown in the last messages at the end; keep honouring those still valid):"
+    'Asistanın kararları ve sözleri (tekrarlar sonda, yalnız geçerli olanları sürdür):',
+    "Assistant's decisions and promises (repeats last, keep only those still valid):"
   ),
   ozetTalimati: yazi(`ÖZET TALİMATI (Hafız compact kuralı):
 Bu özet işi sıfırdan devralacak birine yazılır. Hedef: özet gövdesi yaklaşık 8.000-10.000 karakter. Kararlar, onay kapıları, açık işler ve tuzaklar ASLA kısaltılmaz; kısalacak olan anlatı ve dosya dökümüdür.
@@ -972,15 +974,26 @@ function sozKirp(t) {
   return tekSatir(t.length > 440 ? `${t.slice(0, 260)} […] ${t.slice(-170)}` : t, 450);
 }
 
+// Kısa yanıtlarda genel ek eşleştirmesi yerine açık seçim ve yasakları tanı.
+const KISA_KARAR = /^(?:(?:[\p{L}\p{N}]+\s+)?(?:olsun|kals[ıi]n|olmas[ıi]n|silme|yapma|dokunma|g[oö]nderme|de[gğ]i[sş]tirme)|onayl[ıi]yorum|gerek yok|approved|do not send|don't send)[.!…]*$/iu;
+
 // Mesajdaki karar ve düzeltme cümleleri (birebir; alıntı, yapıştırma yer tutucusu ve kod satırı sayılmaz).
 export function kararCumleleri(metin) {
   const cikis = [];
+  let kod = '';
   for (const satir of String(metin).split('\n')) {
     const l = satir.trim();
-    if (!l || l.startsWith('>') || l.startsWith('[') || l.startsWith('```') || /^[{}<|]/.test(l)) continue;
+    if (kod) {
+      if (l.startsWith(kod) && !l.slice(kod.length).replaceAll(kod[0], '').trim()) kod = '';
+      continue;
+    }
+    const cit = /^(`{3,}|~{3,})/.exec(l);
+    if (cit) { kod = cit[1]; continue; }
+    if (!l || /^[>[{}<|]/.test(l)) continue;
     for (const c of l.split(/(?<=[.!?…])\s+/)) {
-      const t = c.replace(/^[-*•\d.)\s]+/, '').trim();
-      if (t.length >= 12 && kararDeseni.test(t)) cikis.push(tekSatir(t, IZ.kararKarakter));
+      const t = c.replace(/^(?:[-*•]+\s*|\d+[.)]\s+)/, '').trim();
+      const aday = t.replace(/\bbilgin(?:iz)? olsun\b/giu, '').trim();
+      if (KISA_KARAR.test(aday) || (aday.length >= 12 && kararDeseni.test(aday))) cikis.push(tekSatir(t, IZ.kararKarakter));
     }
   }
   return cikis;
@@ -1248,18 +1261,29 @@ export function izMetni(iz, tavan = AYAR.izKarakter, basilan = null) {
     if (sayilan) isci.push(metinler.izIsciBiten(sayilan));
   };
   isciKur();
-  // Karar cümleleri: önce birebir basılmayan (eski) mesajlardan gelenler yer alır; sıra yeni → eski kalır.
-  let kararlar = dizi(iz.kararlar).filter(x => x && typeof x.metin === 'string' && x.metin.trim());
-  if (kararlar.length > IZ.karar) {
-    const eski = basilan ? kararlar.filter(x => !basilan.has(x.zaman)) : [];
-    const sec = new Set([...eski, ...kararlar].slice(0, IZ.karar));
-    kararlar = kararlar.filter(x => sec.has(x));
-  }
+  // Aynı rolde, aynı anda ve gerçekten görünen metinler için en çok iki
+  // hatırlatma tut. Kırpılmış bir mesajın ortasındaki karar önceliğini korur.
+  const sec = (kayitlar, rol, sinir) => {
+    const liste = dizi(kayitlar).filter(x => x && typeof x.metin === 'string' && x.metin.trim());
+    if (!basilan) return liste.slice(0, sinir);
+    const eksik = []; const tekrar = [];
+    for (const x of liste) {
+      const varMi = basilan instanceof Map
+        ? basilan.get(rol + x.zaman)?.includes(metin(x.metin))
+        : basilan.has(x.zaman);
+      (varMi ? tekrar : eksik).push(x);
+    }
+    const hatirlatma = tavan < AYAR.izKarakter ? 0 : 2;
+    const sirali = [...eksik, ...tekrar.slice(0, hatirlatma)].slice(0, sinir);
+    if (rol === 'asistan') return sirali;
+    const secilen = new Set(sirali);
+    return liste.filter(x => secilen.has(x));
+  };
+  const kararlar = sec(iz.kararlar, 'kullanici', IZ.karar);
   const karar = kararlar.length ? [metinler.izKarar, ...kararlar.map(x => `- (${metin(x.zaman) || '?'}) "${metin(x.metin)}"`)] : [];
   // Asistanın kendi kararları: son mesajlarda birebir basılanlar sona kalır, önce düşer.
-  let akl = dizi(iz.asistanKararlar).filter(x => x && typeof x.metin === 'string' && x.metin.trim());
-  if (basilan) akl = [...akl.filter(x => !basilan.has(x.zaman)), ...akl.filter(x => basilan.has(x.zaman))];
-  const asistan = akl.length ? [metinler.izAsistanKarar, ...akl.slice(0, AYAR.asistanKararTavani).map(x => `- (${metin(x.zaman) || '?'}) ${metin(x.metin)}`)] : [];
+  const akl = sec(iz.asistanKararlar, 'asistan', AYAR.asistanKararTavani);
+  const asistan = akl.length ? [metinler.izAsistanKarar, ...akl.map(x => `- (${metin(x.zaman) || '?'}) ${metin(x.metin)}`)] : [];
   const oturum = typeof iz.oturumlar === 'string' && iz.oturumlar.trim() ? [`${metinler.izOturum} ${metin(iz.oturumlar)}`, ''] : [];
   const liste = (baslik, ogeler, yaz) => ogeler.length ? [baslik, ...ogeler.map(yaz)] : [];
   const dosya = liste(metinler.izDosya, dizi(iz.dosyalar).filter(x => typeof x === 'string'), x => `- ${metin(x)}`);
@@ -1273,8 +1297,26 @@ export function izMetni(iz, tavan = AYAR.izKarakter, basilan = null) {
   // Yer darsa önce taban sayısını aşan, sonucu dönmüş en eski işler tek satırda sayılır; dosya yolları onlar için düşmez.
   while (s.length > tavan && isler.length > IZ.isciTaban && isler[isler.length - 1].bitti) { isler.pop(); sayilan++; isciKur(); s = kur(); }
   // Son söz (nerede kalındığı) yapılacaklarla birlikte en son düşer.
-  for (const [b, enAz] of [[dosya, 0], [cagri, 0], [soz, 2], [oturum, 0], [asistan, 9], [karar, 5], [isci, 0], [asistan, 4], [karar, 0], [asistan, 0], [soz, 0], [plan, 0]]) {
+  const acik = isler.filter(x => !x.bitti && x.kimlik);
+  const tumSozler = asistan.slice();
+  for (const [b, enAz] of [[dosya, 0], [cagri, 0], [soz, 2], [oturum, 0], [asistan, 9], [karar, 5], [isci, acik.length + 1], [asistan, 4], [karar, 0], [asistan, 0], [isci, 0], [soz, 0], [plan, 0]]) {
     while (s.length > tavan && b.length > enAz) { b.pop(); if (b.length === 1) b.pop(); s = kur(); }
+    // Kaydın başındaki açık işleri silmeden önce uzun durum ve yolları bırak.
+    // En dar yerde bile kimlikleri bölmeden, yeni → eski sırayla sakla.
+    if (b === isci && enAz && s.length > tavan && acik.length) {
+      isci.length = 0;
+      isci.push(metinler.izAcikIsler, ...acik.map(x => `- ${metin(x.kimlik)} · ${tekSatir(x.ad, 48)}`));
+      s = kur();
+      if (s.length > tavan) {
+        isci.splice(1, acik.length, ...acik.map(x => `- ${metin(x.kimlik)}`));
+        s = kur();
+      }
+      // İş listesi kısalınca boşalan yere sıradaki sözleri geri al.
+      while (asistan.length < tumSozler.length && s.length + tumSozler[asistan.length].length + 1 <= tavan) {
+        asistan.push(tumSozler[asistan.length]);
+        s = kur();
+      }
+    }
   }
   return s;
 }
@@ -1714,8 +1756,23 @@ function garantiyiSigdir(veri, gorevBoy, sid) {
 
 // Mesajların parçalara yerleşimi ve iş izi metni; parcaMetni ile basimSayilari aynı yerleşimi kullanır.
 function yerlesim(veri, gorevBoy, sid) {
-  const basilan = new Set(pencereler(veri.mesajlar, { gorev: gorevBoy }).slice(0, AYAR.parcaSayisi).flat().map(m => m.zaman));
-  const iz = izMetni(veri.iz, izTavani(veri.mesajlar, gorevBoy), basilan);
+  const tavan = izTavani(veri.mesajlar, gorevBoy);
+  // İz bütün payını kullansa da sığacak mesajları say. Boş son pencereye
+  // zorla konmuş büyük bir blok son denetimde düşebilir.
+  const pay = tavan + (tavan <= IZ.taban ? dusenPayi(sid) : 0);
+  const basilan = new Map();
+  const penler = pencereler(veri.mesajlar, { gorev: gorevBoy, iz: pay });
+  for (const [i, pencere] of penler.slice(0, AYAR.parcaSayisi).entries()) {
+    let yer = parcaKapasitesi(i, gorevBoy, pay);
+    for (const m of pencere) {
+      yer -= mesajBlogu(m).length;
+      if (yer < 0 || !m.zaman) continue;
+      const rol = m.rol === 'asistan' ? 'asistan' : 'kullanici';
+      const govde = rol === 'asistan' ? m.metin.replaceAll('**', '') : m.metin;
+      basilan.set(rol + m.zaman, govde.replace(/\s+/g, ' '));
+    }
+  }
+  const iz = izMetni(veri.iz, tavan, basilan);
   let pen = pencereler(veri.mesajlar, { gorev: gorevBoy, iz: iz.length });
   if (pen.length > AYAR.parcaSayisi) pen = pencereler(veri.mesajlar, { gorev: gorevBoy, iz: iz.length + dusenPayi(sid) });
   return { pen, iz };
