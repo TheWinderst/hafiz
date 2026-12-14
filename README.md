@@ -19,6 +19,8 @@
 
 `--kuru` hiçbir dosyayı değiştirmez. İkisini de kullanıyorsanız iki kurulumu ayrı çalıştırın. Ek bir paket, hesap veya API anahtarı gerekmez. Uygulamanızın bağlam ayarını değiştirmeniz gerekmez.
 
+**Codex’i yeni kurduysanız** önce bir kez açın. Kurucu, Codex’in kendi ayar klasörünün varlığını kontrol eder. “Codex klasörü bulunamadı” uyarısı alırsanız uygulamayı başlatın ve özel bir `CODEX_HOME` kullanıyorsanız terminalin de aynı klasörü gösterdiğini kontrol edin.
+
 **Deneyin.** Yeni bir deneme sohbetinde bir tercih belirtip daha sonra değiştirin. Uygulama konuşmayı kısalttıktan sonra hangi tercihin geçerli olduğunu sorun. Geri gelen kararları kontrol etmek için ilgili oturumun `son-mesajlar.md` dosyasına bakın.
 
 **Gizlilik.** Hafız kendi başına ağ isteği yapmaz. Kayıtlar bilgisayarda düz metin olarak saklanır. Geri eklenen içerik, kullandığınız uygulamanın modeline giden bağlamın parçası olabilir ve token tüketir. Maskeleme her hassas bilgiyi yakalayamaz. Hata bildirirken konuşma dosyalarınızı paylaşmayın.

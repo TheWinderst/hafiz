@@ -10,6 +10,8 @@ Hafız helps Claude Code and Codex resume a long conversation after context comp
 
 Download the source, open a terminal in the project directory and run `node --version`. You need Node.js 22 or later. No npm dependencies or extra API key are required. On Windows, Claude Code also needs Git for Windows. The Codex integration on Windows has only been tested with an isolated setup.
 
+If you just installed Codex, open it once before running the installer. It checks for an existing Codex settings directory. If you see `Codex klasörü bulunamadı`, check that your terminal and Codex use the same `CODEX_HOME`.
+
 Choose the row for your app. The preview prints the proposed changes without writing files.
 
 | App | Preview | Install or update | Uninstall |
