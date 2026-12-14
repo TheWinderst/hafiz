@@ -1,0 +1,43 @@
+<p align="center"><img src="assets/logo.webp" alt="Hafız" width="420"></p>
+
+# Hafız
+
+[Türkçe](README.md) · [MIT license](LICENSE)
+
+Hafız helps Claude Code and Codex resume a long conversation after context compaction. Before compaction, it saves recent messages and extracts decisions, corrections and reported events. Afterward, it returns a bounded selection to the same conversation. User decisions and assistant commitments stay separate.
+
+## Install
+
+Download the source, open a terminal in the project directory and run `node --version`. You need Node.js 22 or later. No npm dependencies or extra API key are required. On Windows, Claude Code also needs Git for Windows. The Codex integration on Windows has only been tested with an isolated setup.
+
+Choose the row for your app. The preview prints the proposed changes without writing files.
+
+| App | Preview | Install or update | Uninstall |
+| --- | --- | --- | --- |
+| Claude Code | `node install.mjs --kuru` | `node install.mjs` | `node uninstall.mjs` |
+| Codex CLI or desktop | `node install-codex.mjs --kuru` | `node install-codex.mjs` | `node uninstall-codex.mjs` |
+
+The integrations are independent. If you use both, run both installers. The installers preserve existing Hafız settings. You can leave the context window unchanged. If your app requests hook approval, review the commands before enabling them.
+
+## Choose a language
+
+Turkish is the default. To use English, set `"dil": "en"` and `"ozetDili": "en"` in the installed `hafiz-ayar.json` file. Keep the other fields intact. For Codex, run its installer again to refresh the summary prompt.
+
+| App | Settings | Local conversation records |
+| --- | --- | --- |
+| Claude Code | `~/.claude/hafiz/hafiz-ayar.json` | `~/.claude/hafiz-durum/` |
+| Codex | `~/.codex/hafiz/hafiz-ayar.json` | `~/.codex/hafiz-durum/` |
+
+If you set `CODEX_HOME`, use that directory in place of `~/.codex`. Existing custom hook installations may use different paths. Check the preview.
+
+## Try it
+
+Start a disposable conversation. Write “Color preference: blue.” Then change it to “Color preference: green.” After compaction, ask which color is current. Check the conversation’s `son-mesajlar.md` file for the underlying records. You can also run `node --test hooks/compact-zincir.test.mjs` to exercise 20 consecutive handoffs with synthetic data or `npm test` to run the full Node.js suite.
+
+## Privacy and limits
+
+- Hafız runs locally. It makes no independent network requests. Restored text becomes part of the context your app may send to its model and can consume tokens.
+- The archive contains plain text. Secret masking is best effort. Use invented examples in bug reports. Never attach transcripts, settings, log files or personal archives.
+- Message and decision selection is rule-based and bounded. The default cleanup settings are seven days and 50 MB. Uninstalling removes the integration while leaving the archive and backups in place.
+- An earlier approval is historical context. It does not authorize a new action. Compare conflicting statements with the latest user correction.
+- The host controls compaction. An encrypted summary cannot be read or archived as plain text. The tool does not increase model capacity or guarantee recall.

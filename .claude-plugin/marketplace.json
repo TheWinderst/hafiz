@@ -1,0 +1,31 @@
+{
+  "name": "hafiz",
+  "owner": {
+    "name": "Hafız katkıcıları"
+  },
+  "metadata": {
+    "description": "Hafız modları: bağlam sayacı, süren işin izi, kısaltma defteri ve şerit."
+  },
+  "plugins": [
+    {
+      "name": "hafiz-sayac",
+      "source": "./mod/hafiz-sayac",
+      "description": "Claude Code için bağımsız bağlam sayacı."
+    },
+    {
+      "name": "hafiz-iz",
+      "source": "./mod/hafiz-iz",
+      "description": "Kısaltma sonrası süren işin izini (son mesajlar, görev listesi, verilen işler) sistem istemine ekler."
+    },
+    {
+      "name": "hafiz-defter",
+      "source": "./mod/hafiz-defter",
+      "description": "Kısaltmanın aşamalarını, korunan kararları ve süre karnesini gösteren varsayılan panel."
+    },
+    {
+      "name": "hafiz-serit",
+      "source": "./mod/hafiz-serit",
+      "description": "Kısaltma sürerken istem kutusunun üstünde geçen süreyi, bitince geri basılan mesaj ve karar sayısını gösteren şerit."
+    }
+  ]
+}

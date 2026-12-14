@@ -1,0 +1,25 @@
+BRIEF.md
+.work/
+.test-*/
+node_modules/
+.DS_Store
+*.log
+geri-alma/
+
+# Kişisel ayarlar, konuşma kayıtları ve yedekler
+.env
+.env.*
+.claude/
+.codex/
+hafiz-yerel.mjs
+hafiz-durum/
+compact-durum/
+son-mesajlar*.json
+son-mesajlar.md
+ozet-*.md
+!codex/ozet-talimati.*.md
+*.jsonl
+*.hafiz-yedek-*
+*.bundle
+*.pem
+*.key
