@@ -8,8 +8,8 @@
 import * as O from './compact-ortak.mjs';
 import { kapiKarari, kapiMesaji } from './compact-kapisi.mjs';
 
-let basildi = false;
-function cikti() { if (basildi) return; basildi = true; O.bas(O.metinler.ozetTalimati); }
+let basildi = false; let ekTalimat = '';
+function cikti() { if (basildi) return; basildi = true; O.bas([O.metinler.ozetTalimati, ekTalimat].filter(Boolean).join('\n\n')); }
 process.on('uncaughtException', e => { O.logla('compact-oncesi', O.yazi(`yakalanmayan: ${e?.message}`, `uncaught: ${e?.message}`)); cikti(); process.exit(0); });
 
 try {
@@ -41,6 +41,7 @@ try {
   if (asama) {
     try { O.asamaKalemleri(sid, asama.olay, kayit); } catch (e) { O.logla('compact-oncesi', e?.message || e); }
   }
+  ekTalimat = O.ozetGeriBildirimi(sid);
   O.temizlik(O.durumKok(), { haric: O.oturumAdi(sid) });
 } catch (e) {
   O.logla('compact-oncesi', e?.message || e);

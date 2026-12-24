@@ -151,7 +151,10 @@ ve dosya farklarını yazmadan gösterir.
 
 Claude ve Codex, her kısaltmada aynı oturumun bir önceki kaydını yeni konuşma bölümüyle birleştirir. Kullanıcı kararları, asistanın seçimleri ve sözleri, kullanıcının bildirdiği olaylar ve asistanın bildirdiği sonuçlar ayrı listelerde tutulur. Sonraki kısaltma için kaynak önceki özet yerine tarihli mesajlardır. İki uygulamanın konuşma arşivleri ayrıdır.
 
-- Varsayılan üst sınırlar sırasıyla 60, 40, 40 ve 20 kayıttır. Asistan kararlarının sınırı ayarlanabilir. Metin seçimi kurallara dayanır. Her olayı tanıma veya sınırsız hatırlama garantisi yoktur.
+- Varsayılan üst sınırlar sırasıyla 120, 40, 40 ve 20 kayıttır. Asistan kararlarının sınırı ayarlanabilir. Metin seçimi kurallara dayanır. Her olayı tanıma veya sınırsız hatırlama garantisi yoktur.
+- Listeden düşen kullanıcı ve asistan kararları aynı oturum klasöründeki `karar-arsivi.md` dosyasında birebir kalır. Liste bütün kararları gösteremediğinde bu dosyanın yolu kısaltma sonrasında bildirilir. Dosya en çok 1.500'er karar tutar ve oturum klasörüyle birlikte temizlenir.
+- “İkisini de uygula” gibi kısa yanıtlar, yanıtladıkları soru, öneri veya alıntıyla birlikte saklanır. Claude Code soru kartlarına verilen yanıtlar da sorusuyla kaydedilir.
+- Son özet 18.000 karakteri aşmışsa sonraki kısaltmada en çok 16.000 karakter istenir.
 - Eski bir tercih açıkça aynı alan adıyla değiştirildiğinde, örneğin “Renk tercihim: mavi” ardından “Renk tercihim: yeşil” geldiğinde karar listesinde son değer kalır. Diğer çelişkilerde konuşmadaki son kullanıcı düzeltmesini ve kaynağını kontrol edin. Geçmiş onaylar yeni işlemler için izin vermez.
 - Geri yükleme alanı dolduğunda güncel kararlara, düzeltmelere ve ilk bağlama yer ayrılır. Eksik ayrıntı için kancanın bildirdiği `son-mesajlar.md` dosyasının başındaki ilgili bölüme bakın. Ekrandaki saatler aynı UTC günü içinde kısalabilir. Dosyada tam tarih ve saat korunur.
 - Codex aynı oturumun yeni bağlamına eksiksiz aktardığı bir kullanıcı mesajını zaten gösteriyorsa Hafız ikinci kopyayı atlar. Bunun için hem `retained_context` içindeki tam kayıt hem de `replacement_history` içindeki kullanıcı metni eşleşmelidir. Kırpma, eksik veri veya belirsiz tekrar sayısında olağan geri yükleme sürer. Orijinal kayıt değişmez.
@@ -187,7 +190,7 @@ Klasör izinleri `0700`, dosya izinleri `0600` yapılır: normal dosya izinleri 
 
 Temizlik kısaltma öncesinde çalışır. Yedi günden eski konuşmalar silinir; 50 MB eşiği aşılırsa en eskilerden devam edilir. **O sıradaki konuşma silinmez**; bu nedenle boyut eşiği mutlak disk kotası değildir. Özet sayısı sınırı ise her yeni özet kaydında uygulanır. Kancalar devreden çıkarıldıktan sonra otomatik temizlik çalışmaz. Ayar yedekleri bu arşiv temizliğine dahil değildir.
 
-Yapıştırılmış sayfa ve dosya içerikleri geri verilen mesajlarda yer tutucuya dönüşür; sistem hatırlatmaları ayıklanır. Araç sonuçları, otomatik görev bildirimleri ve alt ajan kayıtları son kullanıcı mesajı sayılmaz. Bir alt ajan kendi konuşmasını kısaltınca Hafız ana konuşmanın arşivine dokunmaz: mesaj veya özet kaydı oluşturmaz, eski özetleri silmez, özet talimatı vermez; yalnız alt ajanın kendi görev tanımını geri verir. Özet arşivi, uygulamanın ürettiği özeti olduğu gibi saklar; yapıştırılmış içeriğin özette hiç geçmeyeceği garanti edilmez.
+Yanında başka söz bulunan yapıştırılmış sayfa ve dosya içerikleri geri verilen mesajlarda yer tutucuya dönüşür, sizin yazdıklarınız korunur. Claude Code’un kimlikli yapıştırma etiketi mesajın tamamını kaplıyorsa (örneğin yapıştırılmış uzun bir dikte) içerik, yapıştırıldığını belirten bir notla saklanır; sistem hatırlatmaları ayıklanır. Araç sonuçları, otomatik görev bildirimleri ve alt ajan kayıtları son kullanıcı mesajı sayılmaz. Bir alt ajan kendi konuşmasını kısaltınca Hafız ana konuşmanın arşivine dokunmaz: mesaj veya özet kaydı oluşturmaz, eski özetleri silmez, özet talimatı vermez; yalnız alt ajanın kendi görev tanımını geri verir. Özet arşivi, uygulamanın ürettiği özeti olduğu gibi saklar; yapıştırılmış içeriğin özette hiç geçmeyeceği garanti edilmez.
 
 ## Sınırlar
 

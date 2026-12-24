@@ -274,7 +274,7 @@ function toplayici(toplam, mesajTavan, garanti = 0) {
     // metinde ayıkla. Ortada kalanlara öncelik ver, büyük dökümleri tarama.
     if (k !== maskeli) {
       const kararlar = maskeli.length <= 256 * 1024 ? O.kararCumleleri(maskeli) : [];
-      kayit.kararlar = [...kararlar.filter(c => !k.includes(c)), ...kararlar.filter(c => k.includes(c))].slice(0, 3);
+      kayit.kararlar = [...kararlar.filter(c => !k.includes(c)), ...kararlar.filter(c => k.includes(c))].slice(0, 120); // basım mesaj başına 3 ile sınırlı, tamamı arşive gider
       kayit.kirpik = true; kayit.uzunluk = maskeli.length; // başlıkta "KIRPIK: özgün N karakter" olarak görünür
     }
     t.harcanan += k.length; t.liste.push(kayit);
@@ -494,6 +494,8 @@ export function onsoz(veri, sid) {
   const yol = [];
   if (fs.existsSync(f.md)) yol.push(yazi(`Tam liste: ${f.md}`, `Full list: ${f.md}`) + O.kayitNotu(veri));
   if (ozet) yol.push(yazi(`özet kaydı: ${ozet}`, `Summary archive: ${ozet}`));
+  const arsiv = O.arsivNotu(veri, sid);
+  if (arsiv) yol.push(arsiv);
   let cap = 700;
   const kur = () => {
     const ad = veri.zaten ? yazi(
@@ -549,7 +551,7 @@ function kararBlogu(mesajlar, gorunen, tavan, iz) {
       if (alan && guncelAlan.has(alan) && guncelAlan.get(alan) !== c) continue;
       const anahtar = c.toLocaleLowerCase('tr');
       if (gorulen.has(anahtar)) continue;
-      const satir = `- (${(iz?.kayitSurumu ? O.kisaZaman(m.zaman, sonZaman) : m.zaman) || '?'}) "${yapiSavun(c, re)}"`;
+      const satir = `- (${(iz?.kayitSurumu ? O.kisaZaman(m.zaman, sonZaman) : m.zaman) || '?'}) "${yapiSavun(O.kararKisa(c), re)}"`;
       if (uzunluk + satir.length + 1 + olayBoyu > tavan) continue;
       sonZaman = m.zaman; gorulen.add(anahtar); satirlar.push(satir); uzunluk += satir.length + 1; alinan++;
     }

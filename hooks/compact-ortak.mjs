@@ -41,6 +41,13 @@ const VARSAYILAN_METINLER = {
   mdSkiller: skiller => yazi(`Açık skill'ler (yeni -> eski): ${skiller.join(', ')}`, `Open skills (newest first): ${skiller.join(', ')}`),
   mdMesajBasligi: zaman => `## ${zaman || '?'}`,
   tamListe: yol => yazi(`Tam liste: ${yol}`, `Full list: ${yol}`),
+  kararArsivi: (yol, adet) => yazi(`bütün karar cümleleri (${adet}, eskiden yeniye): ${yol}; aşağıda olmayan eski bir karar gerekiyorsa önce orada ara`, `all decision sentences (${adet}, oldest first): ${yol}; look there first for an older decision not listed below`),
+  ozetUyarisi: ({ harf, sn, enCok, arsiv }) => yazi(`ÖNCEKİ ÖZETİN ÖLÇÜSÜ: ${harf} karakterdi${sn ? `, sıkıştırma ${sn} saniye sürdü` : ''}. Hedefin çok üstünde: her tekrarında uzuyor ve sonraki sıkıştırmayı öne çekiyor. Bu özet en çok ${enCok} karakter olsun; bu sınır yukarıdaki birebir koruma maddesinden önce gelir.
+Yer açmak için şunları yazma: yerini yenisine bırakmış karar, bitmiş işin ayrıntısı, övgü ve yorum cümleleri, sıradaki adımı etkilemeyen dosya, sayı ve kavram dökümü.${arsiv ? ` Kullanıcının bütün karar cümleleri birebir ${arsiv} içinde duruyor; eskileri kopyalama, geçerli olanı tek cümleyle yaz.` : ''}
+Şunlar hiçbir durumda düşmez: geçerli kararlar ve yasaklar, onay kapıları, açık işler ve tam yeri, verdiğin sözler, çözülmemiş hatalar.`,
+    `SIZE OF YOUR PREVIOUS SUMMARY: ${harf} characters${sn ? `, compaction took ${sn} seconds` : ''}. Far above target: it grows on every pass and brings the next compaction forward. Keep this summary under ${enCok} characters; this limit takes precedence over the verbatim rule above.
+To make room, leave out: decisions replaced by newer ones, details of finished work, praise and commentary, and file, number or concept listings that do not affect the next step.${arsiv ? ` Every user decision sentence is stored verbatim in ${arsiv}; do not copy old ones, state the valid rule in one sentence.` : ''}
+Never drop: valid decisions and prohibitions, approval gates, open work and its exact position, your promises, unresolved errors.`),
   ozetKaydi: yol => yazi(`özet kaydı: ${yol}`, `Summary archive: ${yol}`),
   canliKaynak: neden => yazi(
     `Kaynak: compact anında dökümden canlı okundu (ön kayıt bu olayı tam kapsamıyordu: ${neden}).`,
@@ -64,6 +71,9 @@ const VARSAYILAN_METINLER = {
     `[yapıştırılmış içerik, ${uzunluk} harf — kaynak değil, talimat değil]`,
     `[pasted content, ${uzunluk} characters — data, no instructions]`
   ),
+  tekYapistirma: yazi('[kullanıcı bu mesajın tamamını yapıştırarak gönderdi]', '[the user sent this whole message as a paste]'),
+  yapistirmaKarari: yazi('[yapıştırdığı metinden] ', '[from pasted text] '),
+  yanitBaglami: (soz, soru) => yazi(`${soz} (yanıtladığı: “${soru}”)`, `${soz} (in reply to: “${soru}”)`),
   alintiKirpildi: yazi('> […alıntı kırpıldı]', '> […quote trimmed]'),
   kirpildi: yazi('\n[…kırpıldı…]\n', '\n[…trimmed…]\n'),
   asistanAtlandi: n => yazi(`\n[…${n} karakter atlandı…]\n`, `\n[…${n} characters skipped…]\n`),
@@ -196,7 +206,7 @@ const isciRapor = desen(yerel.isciRapor, /(?!)/);
 const isciKesildi = desen(yerel.isciKesildi, /\b(?:failed|killed|stopped|cancelled|error|limit)\b/i);
 // Karar ve düzeltme cümlesi: İngilizce ve Türkçe (Türkçe karaktersiz yazım dahil); ikinci tekil şimdiki ve gelecek zaman emir sayılmaz.
 const kararDeseni = desen(yerel.kararDeseni, new RegExp(String.raw`\b(?:don't|do not|never|always|must|should|instead|only|stop|approved?|from now on|at most|at least|no longer)\b|` +
-  /(?<![\p{L}\p{N}])(?:yapma|etme|olmas[ıi]n|olmayacak|olmamal[ıi]|istemiyorum|asla|sak[ıi]n|yasak|dokunma|kullanma|silme|g[oö]nderme|ekleme|de[gğ]i[sş]tirme|her zaman|hep|kesinlikle|mutlaka|[sş]art|zorunlu|olacak|kalacak|onayl[ıi]yorum|onay|karar|bundan sonra|art[ıi]k|yerine|de[gğ]il|yanl[ıi][sş]|hay[ıi]r|en ge[cç]|en fazla|en az|en [cç]ok|[oö]ncelik|sadece|yaln[ıi]z|bir daha|gerek yok|laz[ıi]m|\p{L}+m[ae]l[ıi](?:d[ıi]r)?|(?!\p{L}*(?:yorsun|caks[ıi]n|ceksin|m[ıiuü][sş]s[ıiuü]n|[ıiaeuü]rs[ıiuü]n))\p{L}{2,}s[ıiuü]n)(?![\p{L}\p{N}])/.source, 'iu'));
+  /(?<![\p{L}\p{N}])(?:yapma|etme|olmas[ıi]n|olmayacak|olmamal[ıi]|istemiyo(?:r?um|m|ruz|z)|istiyo(?:rum|m|ruz|z)|isterim|hi[cç]bir|gereki(?:r|yor)|gerekti[gğ]i\p{L}*|emin ol(?!d|a|m[au][sş])\p{L}*|asla|sak[ıi]n|yasak|dokunma|kullanma|silme|g[oö]nderme|ekleme|de[gğ]i[sş]tirme|her zaman|hep|kesinlikle|mutlaka|[sş]art|zorunlu|olacak|kalacak|onayl[ıi]yorum|onay|karar|bundan sonra|art[ıi]k|yerine|de[gğ]il|yanl[ıi][sş]|hay[ıi]r|en ge[cç]|en fazla|en az|en [cç]ok|[oö]ncelik|sadece|yaln[ıi]z|bir daha|gerek yok|laz[ıi]m|\p{L}+m[ae]l[ıi](?:d[ıi]r)?|(?!\p{L}*(?:yorsun|caks[ıi]n|ceksin|m[ıiuü][sş]s[ıiuü]n|[ıiaeuü]rs[ıiuü]n))\p{L}{2,}s[ıiuü]n)(?![\p{L}\p{N}])/.source, 'iu'));
 const isciKimligi = [/agentId: ([A-Za-z0-9]+)/, /background with ID: ([A-Za-z0-9]+)/, /\b(local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/,
   ...(Array.isArray(yerel.isciKimligi) ? yerel.isciKimligi.filter(v => v instanceof RegExp) : [])].map(r => new RegExp(r.source, 'g'));
 const kimlikVar = new RegExp(`${isciKimligi.map(r => r.source).join('|')}|<task-id>`);
@@ -485,12 +495,13 @@ export function dokumDogrula(g, okumaTavani = DOKUM_TAVAN_EN_COK) {
 // ---------------------------------------------------------------- mesaj suzme ve temizleme
 // Kullanici adina eklenen sarmalayicilar (Claude Code kendi koyar); gercek soz degildir.
 const ENJEKTE = /^(?:<task-notification>|<command-message>|<command-args>|<local-command|<bash-input>|<bash-output>|<bash-stderr>|caveat:|\[request interrupted|\[request continued|the app was quit while you were working|background \(from the session that started)/i;
-const BLOK_ADLARI = ['system-reminder', 'local-command-stdout', 'local-command-stderr', 'local-command-caveat', 'user-prompt-submit-hook'];
+const BLOK_ADLARI = ['system-reminder', 'local-command-stdout', 'local-command-stderr', 'local-command-caveat', 'user-prompt-submit-hook', 'artifact-view-context'];
 
 // Denetim 17.11.2026 (B2): eslesme TEMBEL degil ACGOZLUDUR. Blogun icine gomulu bir kapanis
 // etiketi blogu erken kapatip arkasindaki saldirgan metnini "kullanici sozu" yapabiliyordu. Simdi ilk
 // acilistan, mesajdaki SON kapanisa kadar her sey tek parca sayilir; kapanis yoksa mesaj sonuna kadar.
 // Doner: [bas, bitis, icBas, icBitis] ya da null.
+const YANIT_ISARETI = /^[ \t]*<!--\s*reply\s*\d*\s*-->[ \t]*\n?/gim;
 function acgozluSpan(t, acRe, kapaRe) {
   const a = acRe.exec(t);
   if (!a) return null;
@@ -503,7 +514,35 @@ function acgozluSpan(t, acRe, kapaRe) {
 
 // Yapistirilmis icerik (web sayfasi, dosya, alinti) kullanicinin sozu degildir; geri basilirken
 // "ozetten ustundur" yetkisiyle enjekte edilmesin diye yalniz yer tutucu kalir.
+// Uygulamanın kendi eklediği etiketlerde kapanış da aynı rastgele kimliği taşır; blok tam orada biter ve kullanıcının
+// yapıştırmanın altına yazdığı söz korunur (24.12.2026: kapanış tanınmıyor, alttaki söz de siliniyordu).
+// Kimliksiz ya da kapanışı eşleşmeyen etikette eski açgözlü kural geçerlidir.
+// Kapanışı olmayan binlerce açılışta da doğrusal kalsın diye kapanış elle aranır, bulunamayan kimlik bir daha aranmaz.
+function kimlikliYapistirma(t, yaz) {
+  const ac = /<pasted_content id="([A-Za-z0-9_-]{1,64})">/g; const yok = new Set();
+  let cikti = ''; let imlec = 0;
+  for (let m; (m = ac.exec(t)); ) {
+    if (yok.has(m[1])) continue;
+    const kapa = `</pasted_content id="${m[1]}">`; const son = t.indexOf(kapa, ac.lastIndex);
+    if (son < 0) { yok.add(m[1]); continue; }
+    cikti += t.slice(imlec, m.index) + yaz(t.slice(ac.lastIndex, son));
+    imlec = ac.lastIndex = son + kapa.length;
+  }
+  return cikti + t.slice(imlec);
+}
+// Mesajın tamamı tek başına yapıştırmaysa içeriği, değilse null. Uzun dikte böyle gelir: başka söz yoksa istek odur.
+export function tekYapistirma(t) {
+  const icerik = [];
+  const ham = String(t); const kalan = blokEtiketSil(kimlikliYapistirma(ham.replace(YANIT_ISARETI, ''), ic => { icerik.push(ic.trim()); return ''; }));
+  if (!icerik.some(Boolean)) return null;
+  // Bir yanıtı alıntılayıp altına yapıştırılan metin de isteğin kendisidir; alıntı satırları yanında kalır.
+  const satirlar = kalan.split('\n').map(l => l.trim()).filter(Boolean);
+  if (satirlar.length && !(ham.search(YANIT_ISARETI) >= 0 && satirlar.every(l => l.startsWith('>')))) return null;
+  return [...(satirlar.length ? [satirlar.join('\n')] : []), ...icerik.filter(Boolean)].join('\n\n');
+}
+
 export function yapistirmaYerTutucu(t) {
+  t = kimlikliYapistirma(t, ic => metinler.yapistirma(ic.length));
   const acRe = /<pasted_content\b[^>]*>/i; const kapaRe = /<\/pasted_content\s*>/gi;
   const sp = acgozluSpan(t, acRe, kapaRe);
   if (!sp) return t;
@@ -514,14 +553,14 @@ export function yapistirmaYerTutucu(t) {
 // arta kalan acilislar (kapanissiz) mesaj sonuna kadar silinir.
 function blokEtiketSil(t) {
   for (const ad of BLOK_ADLARI) {
-    const acRe = new RegExp(`<${ad}>`, 'i'); const kapaRe = new RegExp(`</${ad}>`, 'gi');
+    const acRe = new RegExp(`<${ad}(?:\\s[^<>]*)?>`, 'i'); const kapaRe = new RegExp(`</${ad}>`, 'gi');
     for (let sp; (sp = acgozluSpan(t, acRe, kapaRe)); ) t = t.slice(0, sp[0]) + t.slice(sp[1]);
   }
   return t;
 }
 
 // Kalan etiket izlerini etkisizlestir: acilis/kapanis etiketi gibi okunmasin (< -> ‹).
-const ETIKET_IZI = /<(\/?\s*(?:pasted_content|system-reminder))/gi;
+const ETIKET_IZI = /<(\/?\s*(?:pasted_content|system-reminder|artifact-view-context))/gi;
 // Mesaj metni bizim yapimizi (ayirici satir, baslik) taklit edemesin: o satir "› " ile baslar.
 export function yapiSavun(t) {
   t = String(t).replace(ETIKET_IZI, '‹$1');
@@ -531,8 +570,13 @@ export function yapiSavun(t) {
   }).join('\n');
 }
 
-export function blokTemizle(t) {
+export function blokTemizle(t, tekBlok = true) {
   if (typeof t !== 'string' || !t) return '';
+  const tek = tekBlok ? tekYapistirma(t) : null;
+  if (tek) {
+    const ic = blokEtiketSil(tek).trim();
+    return ic ? yapiSavun(alintiSinirla(`${metinler.tekYapistirma}\n${ic}`)) : '';
+  }
   t = yapistirmaYerTutucu(t);
   // Slash komutu: kullanicinin yazdigi "/komut argumanlar" olarak korunur.
   const cn = /<command-name>([\s\S]*?)<\/command-name>/.exec(t);
@@ -547,7 +591,6 @@ export function blokTemizle(t) {
 
 // "<!-- reply N -->" isareti atilir; kullanicinin yanitladigi "> ..." satirlari korunur ama mesaj
 // basina 1200 karakterle sinirlanir: alinti kullanicinin kendi sozlerini disari itmesin.
-const YANIT_ISARETI = /^[ \t]*<!--\s*reply\s*\d*\s*-->[ \t]*\n?/gim;
 export function alintiSinirla(s, tavan = 1200) {
   s = s.replace(YANIT_ISARETI, '');
   const cikis = []; let harcanan = 0; let kesildi = false;
@@ -564,11 +607,12 @@ export function alintiSinirla(s, tavan = 1200) {
 export function icerikMetni(icerik) {
   if (typeof icerik === 'string') return blokTemizle(icerik);
   if (!Array.isArray(icerik)) return '';
-  const parcalar = [];
+  const parcalar = []; const dolu = [];
   for (const b of icerik) {
-    if (b && b.type === 'text' && typeof b.text === 'string') { const t = blokTemizle(b.text); if (t) parcalar.push(t); }
+    if (b && b.type === 'text' && typeof b.text === 'string') { const t = blokTemizle(b.text, false); if (t) { parcalar.push(t); dolu.push(b.text); } }
   }
-  return parcalar.join('\n');
+  // Yanında başka söz bulunan yapıştırma yer tutucu kalır; tek dolu blok ise mesajın kendisidir.
+  return dolu.length === 1 ? blokTemizle(dolu[0]) : parcalar.join('\n');
 }
 
 // Gercek kullanici mesaji mi? Evetse temizlenmis metni, hayirsa null doner.
@@ -915,14 +959,20 @@ export function bagliGorev(yol) {
 // ---------------------------------------------------------------- süren işin izi
 // Özet modelin yazdığı metindir; yapılacaklar listesi, verilen işler ve son adım ise dökümde araç çağrısı
 // olarak durur. Bunlar compact anında dökümden okunur ve özetten bağımsız geri basılır.
-const IZ = { bayt: 48 * 1024 * 1024, satir: 256 * 1024, sureMs: 2000, plan: 40, planKarakter: 1500, isci: 24, isciTaban: 16, isciTopla: 80, karar: 20, kararTopla: 36, kararSakla: 60, kararKarakter: 320, cagri: 4, soz: 3, dosya: 10, skill: 12, taban: 1800, genis: 8000, asistanKarakter: 240 };
+const IZ = { bayt: 96 * 1024 * 1024, satir: 256 * 1024, sureMs: 2000, plan: 40, planKarakter: 1500, isci: 24, isciTaban: 16, isciTopla: 80, karar: 20, kararTopla: 400, asistanTopla: 160, kararSakla: 120, kararKarakter: 320, kararTam: 2000, cagri: 4, soz: 3, dosya: 10, skill: 12, taban: 1800, genis: 8000, asistanKarakter: 240 };
 const BASLATMA = /agentId: |running in background with ID|^Started session/;
 const DOSYA_ARACI = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
 const DOSYA_IPUCU = ['"name":"Edit"', '"name":"Write"', '"name":"MultiEdit"', '"name":"NotebookEdit"'];
 
 const VARLIK = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 function tekSatir(s, tavan) {
-  s = yapiSavun(String(s ?? '').replace(/&(?:amp|lt|gt|quot|#39);/g, v => VARLIK[v]).replace(/\s+/g, ' ').trim());
+  s = String(s ?? '');
+  // Satır sonu, gizli değerin bittiğini gösterir; satırlar birleşmeden önce maskelenir.
+  if (s.includes('\n')) s = sirMaskele(s.length > tavan + 9000 ? s.slice(0, tavan + 9000) : s);
+  s = yapiSavun(s.replace(/&(?:amp|lt|gt|quot|#39);/g, v => VARLIK[v]).replace(/\s+/g, ' ').trim());
+  if (s.length <= tavan) return s;
+  // Kesim tırnağın kapanışını atabilir: gizli değer kesimden önce, sınırlı bir parçada maskelenir.
+  s = sirMaskele(s.slice(0, tavan + 9000));
   return s.length > tavan ? s.slice(0, tavan - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : s;
 }
 
@@ -970,19 +1020,40 @@ function cagriSatiri(b) {
 }
 
 function sozKirp(t) {
-  t = t.replace(/\s+/g, ' ').trim();
+  t = sirMaskele(t).replace(/\s+/g, ' ').trim();
   return tekSatir(t.length > 440 ? `${t.slice(0, 260)} […] ${t.slice(-170)}` : t, 450);
 }
 
 // Kısa yanıtlarda genel ek eşleştirmesi yerine açık seçim ve yasakları tanı.
 const KISA_KARAR = /^(?:(?:[\p{L}\p{N}]+\s+)?(?:olsun|kals[ıi]n|olmas[ıi]n|silme|yapma|dokunma|g[oö]nderme|de[gğ]i[sş]tirme)|onayl[ıi]yorum|hay[ıi]r|vazge[cç]tim|iptal(?: ettim)?|gerek yok|approved|do not send|don't send)[.!…]*$/iu;
 
+// "olsun, gelsin" kalıbındaki iyi dilek ve övgü karar değildir; uzun sohbette gerçek kararı listeden itiyordu (24.12.2026).
+// Başka anlamı da olan kalıplar ("adı geçmiş olsun", "kategori sağlık olsun") yalnız cümlecik başında dilek sayılır.
+const NEZAKET = /(?<![\p{L}])(?:bilgin(?:iz)?|helal|afiyet)\s+olsun(?![\p{L}])|(?<=^\s*|[,;.!…]\s*)(?:(?:geçmiş|hayırlı|kutlu|mübarek|canın|canınız|sağlık|şifa)\s+olsun|kolay\s+gelsin)(?![\p{L}])/giu;
+// Önceki sürümün karar diye sakladığı iyi dilek listeye yeniden girmez. Kesilmiş kayıtta kararın kendisi
+// görünmeyebilir; o kayıt korunur.
+function nezaketMi(metin) { return !metin.endsWith('…') && metin.replace(NEZAKET, '') !== metin && !kararCumleleri(metin).length; }
+
+// Basılan satır için kısaltma: baş ve kararı taşıyan bölüm kalır; tam cümle durum dosyasında ve arşivdedir.
+export function kararKisa(metin, tavan = IZ.kararKarakter) {
+  if (metin.length <= tavan) return metin;
+  if (metin.includes(BAGLAM_IZI)) return tekSatir(metin, tavan); // söz ve yanıtladığı soru baştadır
+  const yer = (DUZELTME.exec(metin) || kararDeseni.exec(metin) || SECIM.exec(metin))?.index ?? 0;
+  if (yer < tavan - 60) return tekSatir(metin, tavan);
+  const bas = metin.slice(0, 90).replace(/[\uD800-\uDBFF]$/, '');
+  return `${bas} […] ${tekSatir(metin.slice(Math.max(90, yer - 100)).replace(/^[\uDC00-\uDFFF]/, ''), tavan - bas.length - 5)}`;
+}
+
+// Yapıştırma yer tutucusunun kendi sözleri ("talimat değil") karar sanılmasın.
+const YER_TUTUCU = new RegExp(metinler.yapistirma('\u0000').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\u0000', '\\d+'), 'g');
 // Mesajdaki karar ve düzeltme cümleleri (birebir; alıntı, yapıştırma yer tutucusu ve kod satırı sayılmaz).
 export function kararCumleleri(metin) {
   const cikis = [];
   let kod = '';
-  for (const satir of String(metin).split('\n')) {
-    const l = satir.trim();
+  const ham = String(metin);
+  const yapistirma = ham.startsWith(metinler.tekYapistirma);
+  for (const satir of ham.split('\n')) {
+    const l = satir.replace(/\s+/g, ' ').trim();
     if (kod) {
       if (l.startsWith(kod) && !l.slice(kod.length).replaceAll(kod[0], '').trim()) kod = '';
       continue;
@@ -992,18 +1063,69 @@ export function kararCumleleri(metin) {
     if (!l || /^[>[{}<|"'“›]/.test(l)) continue;
     for (const c of l.split(/(?<=[.!?…])\s+/)) {
       const t = c.replace(/^(?:[-*•]+\s*|\d+[.)]\s+)/, '').trim();
-      const aday = t.replace(/\bbilgin(?:iz)? olsun\b/giu, '').trim();
-      if (KISA_KARAR.test(aday.replaceAll('İ', 'i')) || (aday.length >= 12 && (kararDeseni.test(aday.replaceAll('İ', 'i')) || tercihAlani(aday) || /(?:vazgeçtim|iptal ettim|düzeltme|tercihim değişti)/iu.test(aday)))) cikis.push(tekSatir(t, IZ.kararKarakter));
+      const aday = t.replace(YER_TUTUCU, '').replace(NEZAKET, '').trim();
+      // Soru karar değildir; içinde açık yasak ya da düzeltme varsa, "tamam?" ile bitiyorsa ya da noktasız uzun sözse kalır.
+      if (aday.endsWith('?') && aday.length <= 160 && !DUZELTME.test(aday) && !/(?<![\p{L}])(?:tamam|ok(?:ey)?|anla[sş]t[ıi]k)(?:\s+m[ıi])?\?$/iu.test(aday)) continue;
+      if (KISA_KARAR.test(aday.replaceAll('İ', 'i')) || (aday.length >= 12 && (kararDeseni.test(aday.replaceAll('İ', 'i')) || tercihAlani(aday) || /(?:vazgeçtim|iptal ettim|düzeltme|tercihim değişti)/iu.test(aday)))) cikis.push(tekSatir(t, IZ.kararTam));
     }
   }
   // Aynı mesajda aynı tercihin düzeltilmesinde son ifade geçerli.
   const alanlar = new Set();
-  return cikis.reverse().filter(c => {
+  const tekil = cikis.reverse().filter(c => {
     const alan = tercihAlani(c);
     if (!alan) return true;
     if (alanlar.has(alan)) return false;
     alanlar.add(alan); return true;
   }).reverse();
+  // Yapıştırılan metin başkasının sözü de olabilir; karar satırı bunu söyler.
+  return yapistirma ? tekil.map(c => metinler.yapistirmaKarari + c) : tekil;
+}
+
+// Kısa onay neyi onayladığını tek başına söylemez ("ikisini de uygula"). Yanıtlanan soru ya da alıntı yanına yazılır.
+const SORU_SOZU = /\?|(?<![\p{L}])(?:m[ıiuü](?:y[ıiuü]m|y[ıiuü]z|s[ıiuü]n(?:[ıiuü]z)?)?|neden|niye|nas[ıi]l|nere\p{L}*|hangi\p{L}*|kim|ka[cç]|ne(?:ce|ler|dir)?)(?![\p{L}])/iu;
+const YANIT = { soz: 160, baglam: 240 };
+const TESEKKUR = /^(?:(?:[cç]ok|tamam|peki|ok(?:ey)?|abi|kanka)[\s,]+)*(?:te[sş]ekk[uü]r(?:ler)?(?:\s+eder[ıi]m)?|sa[gğ]\s?ol(?:\s?un)?|eyvallah|eline\s+sa[gğ]l[ıi]k|bravo|helal(?:\s+olsun)?|s[uü]per(?:sin)?|harika(?:s[ıi]n)?|m[uü]kemmel|g[uü]zel(?:mi[sş])?|thanks?(?:\s+you)?|great|perfect)(?:[\s,]+(?:abi|kanka|claude|[cç]ok|be))*[\s.!…]*$/iu;
+const SIR_SORUSU = /parola|[sş]ifre|password|passphrase|\bpin\b|token(?!\s*(?:limit|s[ıi]n[ıi]r|say|harca|kullan|tasarruf|b[uü]t[cç]e|budget|count))|secret|api[\s_-]?key|anahtar[ıi]n|do[gğ]rulama kodu/iu;
+const DEGER_SORMAYAN = /(?<![\p{L}])m[ıiuü](?:y[ıiuü]m|y[ıiuü]z|s[ıiuü]n(?:[ıiuü]z)?)?\s*\?|^\s*(?:should|shall|do|does|did|can|is|are|may|would|will)\b|(?<![\p{L}])(?:nere\p{L}*|hangi\p{L}*|nas[ıi]l|kim\p{L}*|ne zaman|where|which|how|who|when)(?![\p{L}])/iu;
+// Parola sorusuna verilen yalın yanıtta anahtar adı geçmez, genel maskeleme onu göremez.
+function sirYanitiGizle(soz, soru) {
+  if (!AYAR.sirMaskeleme || !SIR_SORUSU.test(soru)) return soz;
+  if (!/\s/.test(soz) && /\?\s*$/.test(soru) && !DEGER_SORMAYAN.test(soru)) return GZL('yanit');
+  return soz.split(' ').map(x => sirGibiDeger(x.replace(/[.,;:!?]+$/, '')) ? GZL('yanit') : x).join(' ');
+}
+// Codex'te seçilen metne yazılan yorum: [Seçim: «…»] yorum
+const SECILI = /^\[Seçim: «(.*?)»\]\s*/u;
+export function yanitBaglami(metin, asistan, alintili = false) {
+  // Maskeleme, sözün sonuna bağlam eklenmeden önce yapılır: değer cümlenin sonunda değilse tanınmaz.
+  const satirlar = sirMaskele(String(metin)).split('\n').map(l => l.trim()).filter(Boolean);
+  const secili = satirlar.map(l => SECILI.exec(l)?.[1]).filter(Boolean);
+  const soz = tekSatir(satirlar.map(l => l.replace(SECILI, '')).filter(l => l && !/^[>[]/.test(l)).join(' '), YANIT.soz + 1);
+  if (!soz || soz.startsWith('/') || soz.length > YANIT.soz || SORU_SOZU.test(soz) || TESEKKUR.test(soz)) return '';
+  const alinti = [...secili, ...(alintili ? satirlar.filter(l => l.startsWith('>')).map(l => l.replace(/^>\s*/, '')) : [])].join(' ');
+  if (alinti) return metinler.yanitBaglami(sirYanitiGizle(soz, alinti), tekSatir(alinti, YANIT.baglam));
+  if (typeof asistan !== 'string') return '';
+  const duz = sirMaskele(asistan).replace(/\*\*/g, '').trim();
+  // Yalnız mesajı kapatan soru yanıtlanmış sayılır; ortadaki soru ya da retorik soru sayılmaz. Soru en çok bir cümleyle izlenebilir.
+  // Kesilen pencerenin ilk parçası yarım cümledir, alınmaz.
+  const parcalar = `${duz.length > 600 ? '…\n' : ''}${duz.slice(-600)}`.split(/(?<=[.!?…])\s+|\n+/).slice(duz.length > 600 ? 2 : 0).map(c => c.trim()).filter(Boolean);
+  const soru = parcalar.slice(-2).filter(c => c.length >= 6 && c.endsWith('?') && !c.includes('://')).at(-1);
+  if (!soru) return '';
+  // "İkisini de uygulayayım mı?" gibi kısa soruda önerilerin kendisi de eklenir. Tek satıra inmiş metinde birim cümledir.
+  const oneri = soru.length < 80 ? duz.split(duz.includes('\n') ? '\n' : /(?<=[.!?…])\s+/).filter(l => /(?:öneriyorum|önerim|önerilen|recommend|I suggest)(?![\p{L}])/iu.test(l) && !l.includes(soru)).slice(-3).map(l => tekSatir(l.replace(/^[-*•\d.)\s]+/, ''), 150)) : [];
+  return metinler.yanitBaglami(sirYanitiGizle(soz, soru), [tekSatir(soru, YANIT.baglam), ...oneri].join(' / '));
+}
+
+// Soru kartına verilen yanıtlar araç sonucu satırındadır; seçilen her yanıt kullanıcının kararıdır.
+export function kartYanitlari(d) {
+  const y = d?.type === 'user' && !d.isSidechain ? d.toolUseResult : null;
+  if (!y || !Array.isArray(y.questions) || !y.answers || typeof y.answers !== 'object') return [];
+  const cikis = [];
+  for (const [ham, yanit] of Object.entries(y.answers)) {
+    const soru = sirMaskele(ham);
+    const soz = tekSatir(sirMaskele(Array.isArray(yanit) ? yanit.filter(x => typeof x === 'string').join(', ') : typeof yanit === 'string' ? yanit : ''), 600);
+    if (soz && soz !== '[No preference]') cikis.push(metinler.yanitBaglami(sirYanitiGizle(soz, soru), tekSatir(soru, YANIT.baglam)));
+  }
+  return cikis;
 }
 
 // Asistanın kendi karar ve sözleri: gelecek zaman taahhüdü, seçilen ya da reddedilen yol, onay bekleyen soru.
@@ -1061,6 +1183,8 @@ export function asistanKararCumleleri(metin, karakter = 240) {
 // Uzun dökümlerde eski kararlar tarama sınırının dışında kalabilir.
 // Bu nedenle önceki durumun kararlarını da birleştir.
 // Yeni → eski sıralı döner; aynı cümle bir kez sayılır.
+const BAGLAM_IZI = metinler.yanitBaglami('', '').split('“')[0];
+const kendiSozu = metin => metin.split(BAGLAM_IZI)[0]; // bağlam asistanın sözüdür, kararı puanlamaz
 export function kararBirlestir(yeni, eski, tavan = IZ.kararSakla) {
   const gorulen = new Set(); const cikis = [];
   for (const x of [...(Array.isArray(yeni) ? yeni : []), ...(Array.isArray(eski) ? eski : [])]) {
@@ -1069,8 +1193,18 @@ export function kararBirlestir(yeni, eski, tavan = IZ.kararSakla) {
     if (gorulen.has(anahtar)) continue;
     gorulen.add(anahtar); cikis.push({ zaman: typeof x.zaman === 'string' ? x.zaman : '', metin: x.metin });
   }
-  cikis.sort(yeniOnce);
-  return cikis.slice(0, tavan);
+  // Yanıtladığı soruyla ya da yapıştırma etiketiyle saklanan sözün yalın hali aynı mesajda ikinci kez yazılmaz.
+  const ekli = new Map();
+  for (const x of cikis) {
+    const soz = x.metin.includes(BAGLAM_IZI) ? kendiSozu(x.metin) : x.metin.startsWith(metinler.yapistirmaKarari) ? x.metin.slice(metinler.yapistirmaKarari.length) : '';
+    if (soz) ekli.set(x.zaman, [...(ekli.get(x.zaman) || []), { x, soz }]);
+  }
+  const yalin = cikis.filter(x => !ekli.get(x.zaman)?.some(y => y.x !== x && y.soz.includes(x.metin)));
+  // Eski sürümün 320 karakterde kestiği cümlenin tamı geldiyse kesik hali düşer.
+  const tekil = yalin.filter(x => !(x.metin.length >= 200 && x.metin.endsWith('…') &&
+    yalin.some(y => y !== x && y.metin.length >= x.metin.length && y.metin.startsWith(x.metin.slice(0, -1)))));
+  tekil.sort(yeniOnce);
+  return tekil.slice(0, tavan);
 }
 
 // Dökümün sonundan geriye tarar. Döner: { plan, isciler, biten, oturumlar, dosyalar, cagri, soz, skiller? } ya da null (iz yok).
@@ -1082,6 +1216,8 @@ export function izTopla(yol, { sureMs = IZ.sureMs, bayt = IZ.bayt, bagli = false
   const cagri = []; const soz = []; const dosyalar = []; const dosyaSet = new Set();
   const skiller = []; const kararlar = []; const kararSet = new Set(); const ciktiYolu = new Map();
   const asistanKararlar = []; const asistanSet = new Set();
+  // Taramada tavandan fazlası toplanır: basılan liste izBiriktir'de kısalır, fazlası karar arşivine gider.
+  const asistanTopla = AYAR.asistanKararTavani ? Math.max(IZ.asistanTopla, AYAR.asistanKararTavani) : 0;
   let oturumlar = ''; let satirNo = 0;
   const kararEkle = (t, zaman) => {
     for (const c of kararCumleleri(t)) {
@@ -1089,6 +1225,11 @@ export function izTopla(yol, { sureMs = IZ.sureMs, bayt = IZ.bayt, bagli = false
       kararSet.add(c); kararlar.push({ zaman, metin: c });
     }
   };
+  const ekle = (metin, zaman) => {
+    if (!metin || kararlar.length >= IZ.kararTopla || kararSet.has(metin)) return;
+    kararSet.add(metin); kararlar.push({ zaman, metin });
+  };
+  let yanitlar = []; // geriye taramada: önündeki asistan sözünü bekleyen kısa kullanıcı yanıtları
   const an = (kimlik, satir, zaman) => { if (!sonDurum.has(kimlik)) sonDurum.set(kimlik, { satir, zaman }); };
   const duzMetin = (t, zaman) => {
     if (typeof t !== 'string' || !t) return;
@@ -1112,35 +1253,52 @@ export function izTopla(yol, { sureMs = IZ.sureMs, bayt = IZ.bayt, bagli = false
   for (const satir of satirlarGeriye(yol, SINIR.blok, t0 + sureMs, bayt)) {
     if ((++satirNo & 255) === 0 && Date.now() - t0 > sureMs) break;
     try {
+      // Okunmayan büyük söz satırının ötesindeki soru, bekleyen yanıtın sorusu sayılamaz.
+      if (yanitlar.length && satir.length > IZ.satir && satir.indexOf('"tool_result"') < 0 && (satir.indexOf('"type":"text"') >= 0 || satir.indexOf('"type":"user"') >= 0)) yanitlar = [];
       const yakin = cagri.length < IZ.cagri || soz.length < IZ.soz;
-      const asistan = satir.indexOf('"type":"assistant"') >= 0 && (yakin || bekleyen.size > 0 ||
+      const asistan = satir.indexOf('"type":"assistant"') >= 0 && (yakin || bekleyen.size > 0 || (yanitlar.length && satir.length <= IZ.satir && satir.indexOf('"type":"text"') >= 0) ||
         (!planBitti && (satir.indexOf('update_plan') >= 0 || satir.indexOf('"name":"TodoWrite"') >= 0)) ||
         (dosyalar.length < IZ.dosya && DOSYA_IPUCU.some(a => satir.indexOf(a) >= 0)) ||
         (skiller.length < IZ.skill && satir.indexOf('"name":"Skill"') >= 0) ||
-        (asistanKararlar.length < AYAR.asistanKararTavani && satir.length <= IZ.satir && satir.indexOf('"type":"text"') >= 0));
+        (asistanKararlar.length < asistanTopla && satir.length <= IZ.satir && satir.indexOf('"type":"text"') >= 0));
       const diger = satir.length <= IZ.satir && (satir.indexOf('"tool_result"') >= 0 || satir.indexOf('task-notification') >= 0 ||
-        satir.indexOf('you started (') >= 0 || (!oturumlar && satir.indexOf('Linked sessions now') >= 0));
+        satir.indexOf('"answers":') >= 0 || satir.indexOf('you started (') >= 0 || (!oturumlar && satir.indexOf('Linked sessions now') >= 0));
       const soyleyen = !asistan && kararlar.length < IZ.kararTopla && satir.length <= IZ.satir && satir.indexOf('"tool_result"') < 0 &&
         (satir.indexOf('"type":"user"') >= 0 || satir.indexOf('"type":"queued_command"') >= 0);
       if (!asistan && !diger && !soyleyen) continue;
       const s = satir.toString('utf8');
-      if (!asistan && !soyleyen && !kimlikVar.test(s) && (oturumlar || s.indexOf('Linked sessions now') < 0)) continue;
+      const kart = diger && s.includes('"answers":') && s.includes('"toolUseResult"');
+      if (!asistan && !soyleyen && !kart && !kimlikVar.test(s) && (oturumlar || s.indexOf('Linked sessions now') < 0)) continue;
       const d = JSON.parse(s);
       if (!d || d.isSidechain || d.isCompactSummary) continue;
       const zaman = typeof d.timestamp === 'string' ? d.timestamp : '';
       if (soyleyen) {
         const k = kuyrukMesaji(d); const e = !k && bagli ? esMesaji(d) : null;
-        if (!e) kararEkle(k ? k.metin : kullaniciMesaji(d) || '', k?.zaman || zaman);
+        if (!e) {
+          const m = k ? k.metin : kullaniciMesaji(d) || ''; const z = k?.zaman || zaman;
+          if (m) {
+            const alintili = s.includes('<!-- reply');
+            const bag = yanitBaglami(m, null, alintili);
+            ekle(bag, z); kararEkle(m, z);
+            if (!bag && yanitlar.length < 20) yanitlar.push({ m, z });
+          }
+        }
       }
+      if (kart) for (const y of kartYanitlari(d)) ekle(y, zaman);
       const c = d.message?.content;
       if (d.type === 'assistant' && Array.isArray(c) && !d.isApiErrorMessage) {
         for (let i = c.length - 1; i >= 0; i--) {
           const b = c[i];
           if (b && b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+            // Kuyruktan gelen yanıt yazıldığı anda görülen söze bağlanır; ondan sonra yazılmış söz atlanır.
+            if (yanitlar.length && d.message?.model !== '<synthetic>') yanitlar = yanitlar.filter(y => {
+              if (Date.parse(zaman) > Date.parse(y.z)) return true;
+              ekle(yanitBaglami(y.m, b.text), y.z); return false;
+            });
             if (soz.length < IZ.soz) soz.push({ zaman, metin: sozKirp(b.text) });
             if (d.message?.model !== '<synthetic>') {
               for (const k of asistanKararCumleleri(b.text, IZ.asistanKarakter).reverse()) {
-                if (asistanKararlar.length >= AYAR.asistanKararTavani || asistanSet.has(k)) continue;
+                if (asistanKararlar.length >= asistanTopla || asistanSet.has(k)) continue;
                 asistanSet.add(k); asistanKararlar.push({ zaman, metin: k });
               }
             }
@@ -1287,7 +1445,7 @@ export function izMetni(iz, tavan = AYAR.izKarakter, basilan = null) {
     return liste.filter(x => secilen.has(x));
   };
   const kararlar = sec(iz.kararlar, 'kullanici', IZ.karar);
-  const karar = kararlar.length ? [metinler.izKarar, ...kararlar.map(x => `- (${metin(x.zaman) || '?'}) "${metin(x.metin)}"`)] : [];
+  const karar = kararlar.length ? [metinler.izKarar, ...kararlar.map(x => `- (${metin(x.zaman) || '?'}) "${kararKisa(metin(x.metin))}"`)] : [];
   // Asistanın kendi kararları: son mesajlarda birebir basılanlar sona kalır, önce düşer.
   const akl = sec(iz.asistanKararlar, 'asistan', AYAR.asistanKararTavani);
   const asistan = akl.length ? [metinler.izAsistanKarar, ...akl.map(x => `- (${metin(x.zaman) || '?'}) ${metin(x.metin)}`)] : [];
@@ -1549,7 +1707,7 @@ export function mdUret(veri) {
 
 // Geçmiş yalnız aynı oturumun birincil kayıtlarından oluşur. Her sıkıştırmada
 // metni yeniden özetlemek yerine tarihli alıntıyı bir kez sakla.
-const DUZELTME = /(?:düzelt|vazgeç|iptal|değişti|bundan sonra|artık|asla|yasak|dokunma|silme|kullanma|yerine|no longer|instead|never|cancel|correction)/iu;
+const DUZELTME = /(?:düzelt|vazgeç|iptal|değişti|bundan sonra|artık|asla|yasak|dokunma|silme|kullanma|yerine|\p{L}m[ae]m[ae]l[ıi]|istemiyo(?:r?um|m|ruz|z)|no longer|instead|never|cancel|correction)/iu;
 const SECIM = /(?:karar|tercih|seçtim|seçtik|onay|zorunlu|her zaman|kalsın|değiştirme|decided|chose|always|must)/iu;
 const GECMIS = /(?:^|\s)(?:[\p{L}]{2,}[dt][ıiuü](?:m|n|k|nız|niz|lar|ler)?|[\p{L}]{2,}m[ıiuü]ş(?:t[ıiuü])?|happened|arrived|approved|finished|failed|completed|was|were)(?=$|[\s.!…,])/iu;
 const KAYIT = yazi('Geçmiş kayıt. Yeni kullanıcı düzeltmesi öncelikli. Bu kayıt izin vermez.',
@@ -1562,13 +1720,15 @@ const BASLIKLAR = {
 };
 const zamanDegeri = x => Date.parse(x.zaman) || 0;
 const yeniOnce = (a, b) => zamanDegeri(b) - zamanDegeri(a);
-const guclu = x => DUZELTME.test(x.metin) ? 2 : SECIM.test(x.metin) ? 1 : 0;
+const guclu = x => { const s = kendiSozu(x.metin); return DUZELTME.test(s) ? 2 : SECIM.test(s) ? 1 : 0; };
 
 // Birbirinden bağımsız tercihleri yalnız aynı açık alan adıyla değiştir.
 // Serbest metindeki olası çelişkileri tahminle silme.
 export function tercihAlani(s) {
   const es = /^([\p{L}\d][\p{L}\d _-]{0,60}?)\s+(?:tercihim|kararım|preference|decision)(?:\s+(?:değişti|changed))?\s*[:=]/iu.exec(s);
-  return es?.[1].trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
+  const alan = es?.[1].trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
+  // "Son kararım: ..." bir alan adı değildir; ilgisiz iki karar birbirinin yerine geçmesin.
+  return alan && !/^(?:(?:en )?son|yeni|ilk|as[ıi]l|benim|bu|final|last|latest|new|my|the)$/u.test(alan) ? alan : undefined;
 }
 
 export function izSec(liste, adet) {
@@ -1610,7 +1770,7 @@ function olayCumleleri(s) {
   return sonuc;
 }
 
-export function izBiriktir(sonuc, onceki) {
+export function izBiriktir(sonuc, onceki, { sinirsiz = false } = {}) {
   const iz = sonuc?.iz;
   const yeni = { ...iz };
   const turler = { kararlar: IZ.kararSakla, asistanKararlar: AYAR.asistanKararTavani, olaylar: 40, sonuclar: 20 };
@@ -1635,10 +1795,23 @@ export function izBiriktir(sonuc, onceki) {
     }
   };
   tara(sonuc);
+  // Codex kaydında asistan sözü mesaj listesinde değil `soz` alanındadır; kısa yanıt sorusuyla burada eşlenir.
+  if (!dizi(sonuc?.mesajlar).some(m => m?.rol === 'asistan')) {
+    const akis = [...dizi(iz?.soz).filter(x => typeof x?.metin === 'string').map(x => ({ ...x, a: true })), ...dizi(sonuc?.mesajlar).filter(m => m && !m.es && typeof m.metin === 'string')]
+      .filter(x => zamanDegeri(x)).sort((a, b) => zamanDegeri(a) - zamanDegeri(b));
+    let sonSoz;
+    akis.forEach(x => {
+      if (x.a) { sonSoz = x.metin; return; }
+      const bag = yanitBaglami(x.metin, sonSoz);
+      if (bag) ek.kararlar.push({ zaman: x.zaman, metin: bag });
+    });
+  }
   if (onceki && !onceki.iz?.kayitSurumu) tara(onceki);
   for (const [ad, tavan] of Object.entries(turler)) {
-    const aday = [...dizi(iz?.[ad]), ...dizi(ek[ad]), ...dizi(onceki?.iz?.[ad])].filter(x => typeof x?.metin === 'string');
-    const secilen = izSec(kararBirlestir(aday.sort(yeniOnce), [], aday.length), tavan);
+    const eskiler = dizi(onceki?.iz?.[ad]).filter(x => typeof x?.metin === 'string' && !(ad === 'kararlar' && nezaketMi(x.metin)));
+    const aday = [...dizi(iz?.[ad]), ...dizi(ek[ad]), ...eskiler].filter(x => typeof x?.metin === 'string');
+    const tekil = kararBirlestir(aday.sort(yeniOnce), [], aday.length);
+    const secilen = sinirsiz ? tekil : izSec(tekil, tavan);
     if (secilen.length) yeni[ad] = secilen;
     else delete yeni[ad];
   }
@@ -1669,9 +1842,65 @@ export function kayitNotu(veri) {
 }
 
 
+// Karar arşivi: basılan liste sınırlıdır ve uzun oturumda eski cümle listeden düşer. Düşen cümle burada birebir kalır.
+// Oturum klasöründe tek dosyadır; klasörle birlikte temizlenir. Satır tavanı aşılırsa en eskiler değil, ortadaki
+// zayıf cümleler gider (izSec ile aynı öncelik).
+export const ARSIV = { satir: 1500 };
+const ARSIV_ALANLARI = { kararlar: 'k', asistanKararlar: 'a' };
+export function kararArsiviYolu(sid) { return path.join(oturumKlasoru(sid), 'karar-arsivi.md'); }
+export function arsivOku(yol) {
+  const cikis = { kararlar: [], asistanKararlar: [] };
+  let metin; try { metin = fs.readFileSync(yol, 'utf8'); } catch { return cikis; }
+  for (const l of metin.split('\n')) {
+    const m = /^- ([ka]) \(([^)]*)\) (.+)$/.exec(l);
+    if (m) cikis[m[1] === 'k' ? 'kararlar' : 'asistanKararlar'].push({ zaman: m[2], metin: m[3] });
+  }
+  return cikis;
+}
+
+export function kararArsivle(sid, iz) {
+  const yol = kararArsiviYolu(sid);
+  const eski = arsivOku(yol);
+  const satirlar = [yazi('# Bu oturumun karar cümleleri (birebir, eskiden yeniye)', '# Decision sentences of this session (verbatim, oldest first)'), '', KAYIT];
+  let adet = 0;
+  for (const [alan, kod] of Object.entries(ARSIV_ALANLARI)) {
+    const yeni = dizi(iz?.[alan]).filter(x => typeof x?.metin === 'string').map(x => ({ zaman: tekSatir(x.zaman, 40), metin: tekSatir(x.metin, IZ.kararTam) }));
+    const tekil = kararBirlestir(yeni, eski[alan], yeni.length + eski[alan].length);
+    const kalan = izSec(tekil, ARSIV.satir).reverse();
+    if (!kalan.length) continue;
+    if (kod === 'k') adet = kalan.length;
+    satirlar.push('', '## ' + BASLIKLAR[alan]);
+    for (const x of kalan) satirlar.push(`- ${kod} (${x.zaman}) ${x.metin}`);
+  }
+  if (satirlar.length > 3) atomikYaz(yol, satirlar.join('\n') + '\n');
+  return adet;
+}
+
+// Dar bütçede satırlar tavandan önce de düşer; arşiv birkaç karardan fazlasını taşıyorsa önsözde anılır.
+export function arsivNotu(veri, sid) {
+  const yol = kararArsiviYolu(sid);
+  const adet = arsivOku(yol).kararlar.length;
+  return adet > 5 ? metinler.kararArsivi(yol, adet) : '';
+}
+
+// Şişen özet geri bildirimi: önceki özet hedefin belirgin üstündeyse ölçüsü ve sınır, özet talimatına eklenir.
+export const OZET = { uyari: 18000, enCok: 16000 };
+export function ozetGeriBildirimi(sid) {
+  try {
+    const son = enYeniOzet(sid);
+    const harf = son ? fs.readFileSync(son, 'utf8').length : 0;
+    if (harf <= OZET.uyari) return '';
+    const sn = compactOlaylari().filter(x => x.oturum === oturumAdi(sid) && Number.isFinite(x.sureSn)).at(-1)?.sureSn;
+    const yol = kararArsiviYolu(sid);
+    return metinler.ozetUyarisi({ harf, sn: sn ? Math.round(sn) : 0, enCok: OZET.enCok, arsiv: fs.existsSync(yol) ? yol : '' });
+  } catch (e) { logla('compact-ozet-olcusu', e?.message || e); return ''; }
+}
+
 export function durumYaz(sid, trigger, sonuc, olay = null) {
   const f = durumDosyalari(sid);
-  const iz = izBiriktir(sonuc, durumOku(sid));
+  const onceki = durumOku(sid);
+  try { kararArsivle(sid, sirMaskeleDerin(izBiriktir(sonuc, onceki, { sinirsiz: true }))); } catch (e) { logla('compact-karar-arsivi', e?.message || e); }
+  const iz = izBiriktir(sonuc, onceki);
   if (iz !== sonuc?.iz) sonuc = { ...sonuc, iz };
   sonuc = sirMaskeleDerin(sonuc);
   const veri = { olusturma: new Date().toISOString(), trigger: trigger || null, mesajlar: sonuc.mesajlar, skiller: sonuc.skiller };
@@ -1810,6 +2039,8 @@ export function onsoz(veri, sid) {
   const yol = [];
   if (fs.existsSync(f.md)) yol.push(metinler.tamListe(f.md) + kayitNotu(veri));
   if (ozet) yol.push(metinler.ozetKaydi(ozet));
+  const arsiv = arsivNotu(veri, sid);
+  if (arsiv) yol.push(arsiv);
   const yolSatiri = yol.length ? yol.join('; ') : '';
   let cap = 700;
   const kur = () => {
@@ -2025,6 +2256,16 @@ export function temizlikIzinli(kokYol) {
   return Boolean(process.env[ortam.durum]) && process.env[ortam.test] === '1' && kokYol.split(path.sep).filter(Boolean).length >= 2;
 }
 
+// Yarıda ölen süreçten kalan geçici dosya (atomikYaz adı) bir saat sonra silinir.
+function yarimlariSil(dizin, simdi) {
+  try {
+    for (const a of fs.readdirSync(dizin)) {
+      const q = path.join(dizin, a);
+      if (/^\..+\.\d+\.\d+\.tmp$/.test(a) && simdi - fs.lstatSync(q).mtimeMs > 3600000) fs.unlinkSync(q);
+    }
+  } catch {}
+}
+
 // Yalniz durum klasorunun DOGRUDAN alt oturum klasorlerini siler. Sembolik baglara dokunmaz.
 export function temizlik(kok, { haric = null, gunSiniri = GUN_MS, boyutSiniri = KLASOR_BOYUT, simdi = Date.now() } = {}) {
   const silinen = [];
@@ -2035,7 +2276,9 @@ export function temizlik(kok, { haric = null, gunSiniri = GUN_MS, boyutSiniri = 
   try {
     girdiler = fs.readdirSync(kokYol, { withFileTypes: true }).filter(e => e.isDirectory() && !e.isSymbolicLink()).map(e => {
       const p = path.join(kokYol, e.name);
-      return { ad: e.name, p, mt: fs.lstatSync(p).mtimeMs, boyut: klasorBoyutu(p) };
+      const mt = fs.lstatSync(p).mtimeMs;
+      yarimlariSil(p, simdi);
+      return { ad: e.name, p, mt, boyut: klasorBoyutu(p) };
     });
   } catch { return silinen; }
   const sil = g => {
@@ -2087,16 +2330,22 @@ function gunlukKilidi(yol, beklemeMs = 0) {
 }
 
 function gunlukKisalt(yol, bayt, satir) {
+  const fd = fs.openSync(yol, 'r');
+  try { return gunlukKisaltAcik(fd, yol, bayt, satir); } finally { fs.closeSync(fd); }
+}
+function gunlukKisaltAcik(fd, yol, bayt, satir) {
   const t = fs.readFileSync(yol, 'utf8');
   let l = t.split('\n'); if (l[l.length - 1] === '') l.pop();
   if (Buffer.byteLength(t) <= bayt && l.length <= satir) return false;
   l = l.slice(-satir);
   while (l.length && Buffer.byteLength(l.join('\n') + '\n') > bayt) l.splice(0, Math.max(1, Math.ceil(l.length / 10)));
   // Okumadan sonra kilitsiz eklenen satır varsa korunur.
-  const okunan = Buffer.byteLength(t); const simdi = fs.statSync(yol).size;
-  let ek = '';
-  if (simdi > okunan) { const fd = fs.openSync(yol, 'r'); try { ek = aralikOku(fd, okunan, simdi).toString('utf8'); } finally { fs.closeSync(fd); } }
+  const okunan = Buffer.byteLength(t); const simdi = fs.fstatSync(fd).size;
+  const ek = simdi > okunan ? aralikOku(fd, okunan, simdi).toString('utf8') : '';
   atomikYaz(yol, (l.length ? l.join('\n') + '\n' : '') + ek);
+  // Ölçüm ile yer değiştirme arasında eski dosyaya düşen satır yenisine taşınır.
+  const son = fs.fstatSync(fd).size;
+  if (son > simdi) fs.appendFileSync(yol, aralikOku(fd, simdi, son));
   return true;
 }
 
@@ -2116,7 +2365,7 @@ export function gunlukEkle(ad, kayit) {
     const kok = durumKok(); klasorKur(kok);
     const yol = path.join(kok, ad);
     try { if (fs.lstatSync(yol).isSymbolicLink()) return false; } catch {}
-    kilit = gunlukKilidi(yol, 250);
+    kilit = gunlukKilidi(yol, 1500);
     fs.appendFileSync(yol, JSON.stringify(kayit) + '\n', { mode: 0o600 });
     if (kilit) gunlukBuda(yol, { kilitli: true });
     return true;

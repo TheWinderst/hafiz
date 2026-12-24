@@ -40,7 +40,7 @@ for (const tip of ['claude', 'codex']) {
         assert.ok(metin.includes(isaret), 'bağlam ' + tur + ' ' + isaret);
       }
       if (tur >= 3) assert.doesNotMatch(metin, /YEŞİL/);
-      assert.ok(v.iz.kararlar.length <= 60 && v.iz.asistanKararlar.length <= 40);
+      assert.ok(v.iz.kararlar.length <= 120 && v.iz.asistanKararlar.length <= 40);
       assert.doesNotMatch(JSON.stringify(v.iz.kararlar), /TURKUAZ|MERKEZ/);
       assert.doesNotMatch(JSON.stringify(v.iz.asistanKararlar), /NİL|MERKEZ/);
       if (tip === 'codex') assert.ok(Buffer.byteLength(metin) <= C.EK_BAGLAM_BAYT_GUVENLI);

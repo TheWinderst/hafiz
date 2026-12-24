@@ -40,6 +40,8 @@ Start a disposable conversation. Write “Color preference: blue.” Then change
 
 - Hafız runs locally. It makes no independent network requests. Restored text becomes part of the context your app may send to its model and can consume tokens.
 - The archive contains plain text. Secret masking is best effort. Use invented examples in bug reports. Never attach transcripts, settings, log files or personal archives.
+- A paste sent together with your own words becomes a placeholder while your words are kept. When a Claude Code tagged paste is the entire message, such as a long dictation, its text is kept with a note saying it was pasted.
+- Short approvals and question card answers are stored with the question they answer. Decisions that no longer fit the restored list remain in `karar-arsivi.md` in the session folder, up to 1,500 per side.
 - Message and decision selection is rule-based and bounded. The default cleanup settings are seven days and 50 MB. Uninstalling removes the integration while leaving the archive and backups in place.
 - An earlier approval is historical context. It does not authorize a new action. Compare conflicting statements with the latest user correction.
 - The host controls compaction. An encrypted summary cannot be read or archived as plain text. The tool does not increase model capacity or guarantee recall.
