@@ -335,20 +335,442 @@ export function bas(metin) {
   }
 }
 
+const BUYUK_SATIR_TAVANI = 32 * 1024 * 1024;
+const BUYUK_OKUMA_TAVANI = 64 * 1024 * 1024;
+const BUYUK_METIN_TAVANI = 256 * 1024;
+const BUYUK_TAMPON_TAVANI = 512 * 1024;
+const BUYUK_EK_KISA = 1024;
+const GORSEL_YER_TUTUCU = '[image omitted]';
+const EK_BINER_ANAHTAR = new Set(['data', 'base64', 'b64_json', 'blob', 'bytes', 'image_url', 'url', 'uri', 'path', 'text', 'input_text']);
+const EK_DIZI_ANAHTAR = new Set(['images', 'local_images']);
+const BUYUK_DUZ_SATIR_TAVANI = 8192;
+const BUYUK_DUZ_TOKEN_TAVANI = 2048;
+const BUYUK_DUZ_SON_TAVANI = 512;
+const BUYUK_DUZ_DOLU_ASGARI = 1024;
+const BUYUK_OZGUN_UZUNLUK = new WeakMap();
+const BUYUK_DUZ_BELIRSIZ = /<\/?(?:pasted_content|system-reminder|artifact-view-context|user-prompt-submit-hook|local-command-(?:stdout|stderr|caveat)|task-notification|command-message|command-args|bash-input|bash-output|bash-stderr|response-annotations)\b|(?:^|\n)[ \t]*#\s*(?:Files mentioned by the user|Response annotations):|(?:^|\n)[ \t]*(?:\[request\s+(?:interrupted|continued)|caveat:\s*the\s+messages\s+below|the\s+app\s+was\s+quit|background\s+\(from\s+the\s+session)/i;
+const BUYUK_DUZ_KOD = /(?:^|\n)[ \t]*(?:`{3,}|~{3,})/;
+const BUYUK_DUZ_DUZELTME = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:düzelt(?:me|iyorum|tim|in|iniz)?|vazgeç(?:tim|in|iniz)?|iptal|değişti|bundan\s+sonra|artık|aslında|yerine|doğrusu|geçersiz|yanlış|hayır|yasak|unut(?:un|ma)?|` +
+  String.raw`kullanma|yapma|etme|dokunma|silme|gönderme|değiştirme|değiştir|güncelle|kalmasın|olmasın|olmayacak|olsun|istemiyo(?:r?um|m|ruz|z)|\p{L}m[ae]m[ae]l[ıi]|koru|kalsın|onaylıyorum|gerek\s+yok|` +
+  String.raw`sadece|yalnız|asla|sakın|` +
+  String.raw`correction|corrected|incorrect|wrong|actually|instead|ignore|disregard|forget|never|do\s+not(?:\s+send)?|don['’]t(?:\s+send)?|from\s+now\s+on|no\s+longer|scratch\s+that|replace|revert|rather|stop|change|keep|only|must|should|always|cancel|approved)(?![\p{L}\p{N}])`,
+  'iu'
+);
+
+function boslukKodu(c) {
+  return c === 0x20 || (c >= 0x09 && c <= 0x0D) || c === 0xA0 || c === 0x1680 ||
+    (c >= 0x2000 && c <= 0x200A) || c === 0x2028 || c === 0x2029 || c === 0x202F || c === 0x205F || c === 0x3000 || c === 0xFEFF;
+}
+
+function metinBaytKirp(metin, tavan) {
+  if (tavan <= 0) return '';
+  if (Buffer.byteLength(metin, 'utf8') <= tavan) return metin;
+  let bas = 0; let son = Math.min(metin.length, tavan);
+  while (bas < son) {
+    const orta = Math.ceil((bas + son) / 2);
+    if (Buffer.byteLength(metin.slice(0, orta), 'utf8') <= tavan) bas = orta;
+    else son = orta - 1;
+  }
+  let kesik = metin.slice(0, bas);
+  if (/[\uD800-\uDBFF]$/.test(kesik)) kesik = kesik.slice(0, -1);
+  return kesik;
+}
+
+function metinBaytSondanKirp(metin, tavan, bit = metin.length) {
+  if (tavan <= 0 || bit <= 0) return '';
+  let i = bit; let toplam = 0;
+  while (i > 0) {
+    const c = metin.charCodeAt(i - 1);
+    let adim = 1; let bayt;
+    if (c >= 0xDC00 && c <= 0xDFFF && i >= 2 && metin.charCodeAt(i - 2) >= 0xD800 && metin.charCodeAt(i - 2) <= 0xDBFF) {
+      adim = 2; bayt = 4;
+    } else if (c >= 0xD800 && c <= 0xDFFF) bayt = 3;
+    else if (c < 0x80) bayt = 1;
+    else if (c < 0x800) bayt = 2;
+    else bayt = 3;
+    if (toplam + bayt > tavan) break;
+    toplam += bayt;
+    i -= adim;
+  }
+  return metin.slice(i, bit);
+}
+
+function buyukDuzMetinKirp(metin, tavan) {
+  if (typeof metin !== 'string' || tavan <= 0) return null;
+  // Satır boyu kodlanmış JSON üzerinden denetlendi. Kaçışlar çözülünce metin küçülebilir.
+  let bit = metin.length;
+  while (bit > 0 && boslukKodu(metin.charCodeAt(bit - 1))) bit--;
+  if (!bit) return null;
+  const nl = metin.lastIndexOf('\n', bit - 1);
+  if (nl < 0) return null;
+  let bas = nl + 1;
+  while (bas < bit && (metin[bas] === ' ' || metin[bas] === '\t' || metin[bas] === '\r')) bas++;
+  const son = metin.slice(bas, bit).replace(/[ \t]+$/, '');
+  if (son.length < 8 || son.length > BUYUK_DUZ_SON_TAVANI) return null;
+  if (/[?？]$/u.test(son) || /^(?:düzeltme|correction)\s*:?$/iu.test(son)) return null;
+  if (!BUYUK_DUZ_DUZELTME.test(son)) return null;
+  if (BUYUK_DUZ_BELIRSIZ.test(metin) || BUYUK_DUZ_KOD.test(metin)) return null;
+  let satirUzun = 0; let tokenUzun = 0; let dolu = 0;
+  let girinti = 0; let girintiBitti = false; let satirDolu = false; let doluSatir = 0; let girintiliSatir = 0;
+  for (let i = 0; i < nl; i++) {
+    const c = metin.charCodeAt(i);
+    if (c === 10) {
+      if (satirDolu) { doluSatir++; if (girinti >= 4) girintiliSatir++; }
+      satirUzun = 0; tokenUzun = 0; girinti = 0; girintiBitti = false; satirDolu = false;
+      continue;
+    }
+    if (c === 13) continue;
+    if (++satirUzun > BUYUK_DUZ_SATIR_TAVANI) return null;
+    if (boslukKodu(c)) tokenUzun = 0;
+    else if (++tokenUzun > BUYUK_DUZ_TOKEN_TAVANI) return null;
+    if (!girintiBitti) {
+      if (c === 32) girinti++;
+      else if (c === 9) girinti += 4;
+      else girintiBitti = true;
+    }
+    if (c > 0x20) { dolu++; satirDolu = true; }
+  }
+  if (satirDolu) { doluSatir++; if (girinti >= 4) girintiliSatir++; }
+  if (dolu < BUYUK_DUZ_DOLU_ASGARI) return null;
+  if (doluSatir >= 8 && girintiliSatir * 4 >= doluSatir * 3) return null;
+  if (sirMaskele(metin, true) !== metin) return null;
+  const isaret = metinler.kirpildi;
+  const isaretBayt = Buffer.byteLength(isaret, 'utf8');
+  const pay = Math.min(tavan, BUYUK_METIN_TAVANI) - isaretBayt;
+  const duzeltmeBayt = Buffer.byteLength(son, 'utf8');
+  if (pay <= duzeltmeBayt + 32) return null;
+  let sonPay = Math.max(duzeltmeBayt + 16, Math.floor(pay * 0.32));
+  sonPay = Math.min(sonPay, pay - 16);
+  const basPay = pay - sonPay;
+  const basParca = metinBaytKirp(metin, basPay);
+  const sonParca = metinBaytSondanKirp(metin, sonPay, bit);
+  if (!basParca || !sonParca || !sonParca.endsWith(son)) return null;
+  const sonuc = basParca + isaret + sonParca;
+  if (Buffer.byteLength(sonuc, 'utf8') > Math.min(tavan, BUYUK_METIN_TAVANI)) return null;
+  return sonuc;
+}
+
+function buyukDuzMetinAl(metin, durum) {
+  if (typeof metin !== 'string' || durum.metin <= 0) return null;
+  const ozel = buyukDuzMetinKirp(metin, durum.metin);
+  if (ozel === null) return null;
+  const bayt = Buffer.byteLength(ozel, 'utf8');
+  if (bayt > durum.metin) return null;
+  durum.metin -= bayt;
+  return ozel;
+}
+
+function metinBaytKirpBasSon(metin, tavan) {
+  if (typeof metin !== 'string' || tavan <= 0) return '';
+  if (Buffer.byteLength(metin, 'utf8') <= tavan) return metin;
+  const isaret = metinler.kirpildi;
+  const isaretBayt = Buffer.byteLength(isaret, 'utf8');
+  const pay = tavan - isaretBayt;
+  if (pay < 2) return metinBaytKirp(metin, tavan);
+  let sonPay = Math.max(Math.floor(pay * 0.32), Math.min(BUYUK_EK_KISA, Math.floor(pay / 2)));
+  sonPay = Math.min(sonPay, pay - 1);
+  const basPay = pay - sonPay;
+  const bas = metinBaytKirp(metin, basPay);
+  const son = metinBaytSondanKirp(metin, sonPay);
+  if (!bas && !son) return metinBaytKirp(metin, tavan);
+  return bas + isaret + son;
+}
+
+function buyukMetinKirp(metin, tavan) {
+  if (typeof metin !== 'string' || tavan <= 0) return '';
+  if (Buffer.byteLength(metin, 'utf8') <= tavan) return metin;
+  metin = sirMaskele(metin);
+  const ozel = buyukDuzMetinKirp(metin, tavan);
+  if (ozel !== null) return ozel;
+  return metinBaytKirpBasSon(metin, tavan);
+}
+
+function buyukMetinTut(metin, durum) {
+  if (typeof metin !== 'string' || durum.metin <= 0) return '';
+  const s = buyukMetinKirp(metin, durum.metin);
+  durum.metin = Math.max(0, durum.metin - Buffer.byteLength(s, 'utf8'));
+  return s;
+}
+
+function ekDegerTemizle(deger, anahtar = '', derinlik = 0) {
+  if (derinlik > 24) return GORSEL_YER_TUTUCU;
+  if (EK_BINER_ANAHTAR.has(anahtar)) return GORSEL_YER_TUTUCU;
+  if (EK_DIZI_ANAHTAR.has(anahtar) && typeof deger === 'string') return GORSEL_YER_TUTUCU;
+  if (anahtar === 'source' && deger != null && typeof deger !== 'object') return GORSEL_YER_TUTUCU;
+  if (typeof deger === 'string') {
+    if (/^data:/i.test(deger) || Buffer.byteLength(deger, 'utf8') > BUYUK_EK_KISA) return GORSEL_YER_TUTUCU;
+    return deger;
+  }
+  if (Array.isArray(deger)) return deger.map(x => ekDegerTemizle(x, anahtar, derinlik + 1));
+  if (deger && typeof deger === 'object') {
+    const kopya = {};
+    for (const [k, v] of Object.entries(deger)) kopya[k] = ekDegerTemizle(v, k, derinlik + 1);
+    return kopya;
+  }
+  return deger;
+}
+
+function ekIcerikTemizle(icerik, durum) {
+  if (typeof icerik === 'string') return buyukMetinTut(icerik, durum);
+  if (!Array.isArray(icerik)) return icerik;
+  const hamMetinler = icerik.map(blok => (blok && typeof blok === 'object' && !Array.isArray(blok) &&
+    (blok.type === 'text' || blok.type === 'input_text') && typeof blok.text === 'string') ? blok.text : null);
+  const paylar = metinButceleri(hamMetinler, durum.metin);
+  let harcanan = 0;
+  const cikti = icerik.map((blok, i) => {
+    if (!blok || typeof blok !== 'object' || Array.isArray(blok)) return typeof blok === 'string' ? ekDegerTemizle(blok) : blok;
+    if (blok.type === 'text' || blok.type === 'input_text') {
+      const temiz = { ...blok };
+      if (typeof blok.text === 'string') {
+        temiz.text = buyukMetinKirp(blok.text, paylar[i]);
+        harcanan += Buffer.byteLength(temiz.text, 'utf8');
+      }
+      else if ('text' in blok) temiz.text = ekDegerTemizle(blok.text, 'text');
+      return temiz;
+    }
+    return ekDegerTemizle(blok);
+  });
+  durum.metin = Math.max(0, durum.metin - harcanan);
+  return cikti;
+}
+
+function metinButceleri(parcalar, tavan) {
+  const uzunluklar = parcalar.map(p => typeof p === 'string' ? Buffer.byteLength(p, 'utf8') : 0);
+  if (uzunluklar.reduce((a, b) => a + b, 0) <= tavan) return uzunluklar;
+  const paylar = uzunluklar.map(() => 0);
+  let kalan = Math.max(0, tavan);
+  let aktif = [];
+  for (let i = 0; i < uzunluklar.length; i++) if (uzunluklar[i] > 0) aktif.push(i);
+  while (aktif.length) {
+    const pay = Math.floor(kalan / aktif.length);
+    const kucuk = aktif.filter(i => uzunluklar[i] <= pay);
+    if (kucuk.length) {
+      for (const i of kucuk) { paylar[i] = uzunluklar[i]; kalan -= uzunluklar[i]; }
+      aktif = aktif.filter(i => uzunluklar[i] > pay);
+      continue;
+    }
+    let artan = kalan - pay * aktif.length;
+    for (const i of aktif) {
+      paylar[i] = pay + (artan > 0 ? 1 : 0);
+      if (artan > 0) artan--;
+    }
+    break;
+  }
+  return paylar;
+}
+
+function icerikteEkVar(icerik) {
+  return Array.isArray(icerik) && icerik.some(b => b && typeof b === 'object' && !Array.isArray(b) && b.type !== 'text' && b.type !== 'input_text');
+}
+
+function buyukTekMetinTemizle(icerik, durum, tipler) {
+  if (typeof icerik === 'string') return buyukDuzMetinAl(icerik, durum);
+  if (!Array.isArray(icerik) || icerik.length !== 1) return null;
+  const blok = icerik[0];
+  if (!blok || typeof blok !== 'object' || Array.isArray(blok) || !tipler.includes(blok.type) || typeof blok.text !== 'string') return null;
+  const t = buyukDuzMetinAl(blok.text, durum);
+  return t === null ? null : [{ ...blok, text: t }];
+}
+
+function codexIcerikteAracVar(icerik) {
+  return Array.isArray(icerik) && icerik.some(b => b && typeof b === 'object' && b.type === 'tool_result');
+}
+
+function codexInsanMi(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return false;
+  if (d.isSidechain || d.isMeta || d.isCompactSummary || d.isSynthetic || d.sourceToolAssistantUUID || d.toolUseResult) return false;
+  if (d.userType && d.userType !== 'external') return false;
+  if (d.origin && d.origin.kind && d.origin.kind !== 'human') return false;
+  if (d.turnOrigin && d.turnOrigin !== 'human') return false;
+  const p = d.payload;
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+  if (p.isSidechain || p.isMeta || p.isCompactSummary || p.isSynthetic || p.toolUseResult) return false;
+  if (p.origin && p.origin.kind && p.origin.kind !== 'human') return false;
+  if (p.turnOrigin && p.turnOrigin !== 'human') return false;
+  return true;
+}
+
+function kuyrukInsanMi(d) {
+  if (!d || d.type !== 'attachment') return false;
+  const a = d.attachment;
+  if (!a || typeof a !== 'object' || Array.isArray(a) || a.type !== 'queued_command') return false;
+  if (d.isSidechain || d.isMeta || d.isCompactSummary || d.isSynthetic || d.sourceToolAssistantUUID || d.toolUseResult) return false;
+  if (a.isSidechain || a.isMeta || a.isCompactSummary || a.isSynthetic || a.toolUseResult) return false;
+  if (d.userType && d.userType !== 'external') return false;
+  if (d.origin && d.origin.kind && d.origin.kind !== 'human') return false;
+  if (!a.origin || a.origin.kind !== 'human') return false;
+  if (Array.isArray(a.prompt) && a.prompt.some(b => b && typeof b === 'object' && b.type === 'tool_result')) return false;
+  return true;
+}
+
+function kuyrukBuyukTemizle(d, durum) {
+  if (!kuyrukInsanMi(d)) return null;
+  const p = d.attachment.prompt;
+  if (!Array.isArray(p) || !icerikteEkVar(p)) return null;
+  if (!p.some(b => b && b.type === 'text' && typeof b.text === 'string' && b.text.trim())) return null;
+  return { ...d, attachment: { ...d.attachment, prompt: ekIcerikTemizle(p, durum) } };
+}
+
+function claudeBuyukTemizle(d, durum) {
+  if (!insanMesajiMi(d)) return null;
+  const c = d.message.content;
+  if (Array.isArray(c) && icerikteEkVar(c)) {
+    if (!c.some(b => b && b.type === 'text' && typeof b.text === 'string' && b.text)) return null;
+    return { ...d, message: { ...d.message, content: ekIcerikTemizle(c, durum) } };
+  }
+  const t = buyukTekMetinTemizle(c, durum, ['text']);
+  return t === null ? null : { ...d, message: { ...d.message, content: t } };
+}
+
+function codexBuyukTemizle(d, durum) {
+  if (!codexInsanMi(d)) return null;
+  const p = d.payload;
+  if (d.type === 'event_msg' && p.type === 'user_message') {
+    const images = Array.isArray(p.images) ? p.images : null;
+    const local = Array.isArray(p.local_images) ? p.local_images : null;
+    if ((images && images.length) || (local && local.length)) {
+      const payload = { ...p };
+      if (typeof p.message === 'string') payload.message = buyukMetinTut(p.message, durum);
+      if (images) payload.images = ekDegerTemizle(images, 'images');
+      if (local) payload.local_images = ekDegerTemizle(local, 'local_images');
+      return { ...d, payload };
+    }
+    const t = buyukDuzMetinAl(p.message, durum);
+    return t === null ? null : { ...d, payload: { ...p, message: t } };
+  }
+  if (d.type === 'event_msg' && p.type === 'item_completed' && p.item && typeof p.item === 'object' && !Array.isArray(p.item) &&
+      p.item.type === 'UserMessage') {
+    const c = p.item.content;
+    if (codexIcerikteAracVar(c)) return null;
+    if (icerikteEkVar(c)) return { ...d, payload: { ...p, item: { ...p.item, content: ekIcerikTemizle(c, durum) } } };
+    const t = buyukTekMetinTemizle(c, durum, ['text', 'input_text']);
+    return t === null ? null : { ...d, payload: { ...p, item: { ...p.item, content: t } } };
+  }
+  if (d.type === 'response_item' && p.type === 'message' && p.role === 'user') {
+    const c = p.content;
+    if (codexIcerikteAracVar(c)) return null;
+    if (icerikteEkVar(c)) return { ...d, payload: { ...p, content: ekIcerikTemizle(c, durum) } };
+    const t = buyukTekMetinTemizle(c, durum, ['text', 'input_text']);
+    return t === null ? null : { ...d, payload: { ...p, content: t } };
+  }
+  return null;
+}
+
+function buyukAdaySatirMi(satir) {
+  const ek = () => ['image', 'input_image', 'local_image', 'document', 'file', 'input_file', 'audio', 'input_audio', 'attachment']
+    .some(t => jsonAlanVar(satir, '"type"', `"${t}"`)) || jsonAlanVar(satir, '"image_url"');
+  if (jsonAlanVar(satir, '"type"', '"attachment"')) {
+    if (!jsonAlanVar(satir, '"type"', '"queued_command"') || !jsonAlanVar(satir, '"kind"', '"human"') || !jsonAlanVar(satir, '"prompt"')) return false;
+    if (jsonAlanVar(satir, '"type"', '"tool_result"') || jsonAlanVar(satir, '"toolUseResult"')) return false;
+    return ek();
+  }
+  if (jsonAlanVar(satir, '"type"', '"user"')) {
+    if (jsonAlanVar(satir, '"type"', '"tool_result"') || jsonAlanVar(satir, '"toolUseResult"')) return false;
+    return jsonAlanVar(satir, '"content"') || ek() || jsonAlanVar(satir, '"images"') || jsonAlanVar(satir, '"local_images"');
+  }
+  if (jsonAlanVar(satir, '"type"', '"event_msg"')) {
+    if (jsonAlanVar(satir, '"type"', '"user_message"')) {
+      if (jsonAlanVar(satir, '"type"', '"tool_result"') || jsonAlanVar(satir, '"toolUseResult"')) return false;
+      return jsonAlanVar(satir, '"message"') || jsonAlanVar(satir, '"images"') || jsonAlanVar(satir, '"local_images"');
+    }
+    if (jsonAlanVar(satir, '"type"', '"item_completed"') && jsonAlanVar(satir, '"type"', '"UserMessage"')) {
+      if (jsonAlanVar(satir, '"type"', '"tool_result"') || jsonAlanVar(satir, '"toolUseResult"')) return false;
+      return jsonAlanVar(satir, '"content"') || ek() || jsonAlanVar(satir, '"images"');
+    }
+    return false;
+  }
+  if (!jsonAlanVar(satir, '"type"', '"response_item"') || !jsonAlanVar(satir, '"type"', '"message"') ||
+      !jsonAlanVar(satir, '"role"', '"user"')) return false;
+  if (jsonAlanVar(satir, '"type"', '"tool_result"') || jsonAlanVar(satir, '"toolUseResult"')) return false;
+  return jsonAlanVar(satir, '"content"') || ek();
+}
+
+function metinBloklariUzunlugu(icerik, tipler) {
+  if (typeof icerik === 'string') return icerik.length;
+  if (!Array.isArray(icerik)) return null;
+  let toplam = 0; let adet = 0;
+  for (const blok of icerik) {
+    if (blok && typeof blok === 'object' && !Array.isArray(blok) &&
+        tipler.includes(blok.type) && typeof blok.text === 'string') {
+      toplam += blok.text.length; adet++;
+    }
+  }
+  return adet ? toplam + adet - 1 : null;
+}
+
+function buyukOrijinalUzunluk(veri) {
+  if (!veri || typeof veri !== 'object' || Array.isArray(veri)) return null;
+  if (veri.type === 'user') return metinBloklariUzunlugu(veri.message?.content, ['text']);
+  if (veri.type === 'attachment') return metinBloklariUzunlugu(veri.attachment?.prompt, ['text']);
+  if (veri.type === 'event_msg') {
+    const p = veri.payload;
+    if (p?.type === 'user_message') return typeof p.message === 'string' ? p.message.length : null;
+    if (p?.type === 'item_completed' && p.item?.type === 'UserMessage') {
+      return metinBloklariUzunlugu(p.item?.content, ['text', 'input_text']);
+    }
+    return null;
+  }
+  if (veri.type === 'response_item' && veri.payload?.type === 'message' && veri.payload?.role === 'user') {
+    return metinBloklariUzunlugu(veri.payload.content, ['text', 'input_text']);
+  }
+  return null;
+}
+
+function buyukSatiriKucult(satir) {
+  if (!buyukAdaySatirMi(satir)) return null;
+  let veri;
+  try { veri = JSON.parse(satir.toString('utf8')); } catch { return null; }
+  if (!veri || typeof veri !== 'object' || Array.isArray(veri)) return null;
+  const ozgunUzunluk = buyukOrijinalUzunluk(veri);
+  const durum = { metin: BUYUK_METIN_TAVANI };
+  const kucuk = veri.type === 'user' ? claudeBuyukTemizle(veri, durum)
+    : veri.type === 'attachment' ? kuyrukBuyukTemizle(veri, durum) : codexBuyukTemizle(veri, durum);
+  if (!kucuk) return null;
+  let metin;
+  try { metin = JSON.stringify(kucuk); } catch { return null; }
+  if (!metin || Buffer.byteLength(metin, 'utf8') > BUYUK_TAMPON_TAVANI) return null;
+  const tampon = Buffer.from(metin, 'utf8');
+  if (Number.isFinite(ozgunUzunluk)) BUYUK_OZGUN_UZUNLUK.set(tampon, ozgunUzunluk);
+  return tampon;
+}
+
 // ---------------------------------------------------------------- transkript okuma
 // Dosyayi SONDAN geriye dogru blok blok okur, satirlari (Buffer) yeniden eskiye dogru verir.
-// Denetim 17.11.2026 (B4): (a) tamamlanmamis satir parcasi SINIR.satir (8 MB) ile sinirlidir:
-// asan satir atlanir (dev tek satirda O(n^2) birikim olmaz; zaten saklayacagimiz bir kullanici
-// mesaji degildir); (b) bitis verilirse (ms zaman damgasi) sure her blokta denetlenir.
+// Denetim 17.11.2026 (B4): (a) tamamlanmamis satir parcasi SINIR.satir (8 MB) ile sinirlidir;
+// 8-32 MB insan ekli satirlar sinirli geri okumayla kucultulur, digerleri atlanir (dev tek satirda O(n^2) birikim olmaz);
+// (b) bitis verilirse (ms zaman damgasi) sure her blokta denetlenir.
 // iz verilirse her satirdan once iz.ofset (satirin dosyadaki baslangic bayti) ve iz.boy (dosya boyu) guncellenir.
 export function* satirlarGeriye(yol, blok = SINIR.blok, bitis = 0, baytTavani = Infinity, iz = null) {
   const fd = fs.openSync(yol, 'r');
   try {
-    let pos = fs.fstatSync(fd).size;
+    const dosyaBoy = fs.fstatSync(fd).size;
+    let pos = dosyaBoy;
     if (iz) iz.boy = pos;
     const taban = Math.max(0, pos - baytTavani);
     let artik = null; // blogun basindaki tamamlanmamis satir parcasi
+    let artikSon = dosyaBoy;
     let atla = false; // tavani asan satirin kalan (daha eski) parcalarini at
+    let atlaSon = 0;
+    let ekOkuma = 0;
+    const kurtar = (bas, son) => {
+      const boy = son - bas;
+      if (boy <= SINIR.satir || boy > BUYUK_SATIR_TAVANI || bas < taban || bas < 0 || son > dosyaBoy) return null;
+      if (ekOkuma + boy > BUYUK_OKUMA_TAVANI) return null;
+      if (bitis && Date.now() > bitis) return null;
+      ekOkuma += boy;
+      const b = Buffer.allocUnsafe(boy);
+      let okunan = 0;
+      try {
+        while (okunan < boy) {
+          const r = fs.readSync(fd, b, okunan, boy - okunan, bas + okunan);
+          if (r <= 0) return null;
+          okunan += r;
+        }
+      } catch { return null; }
+      if (bitis && Date.now() > bitis) return null;
+      return buyukSatiriKucult(b);
+    };
     while (pos > taban) {
       if (bitis && Date.now() > bitis) return;
       const n = Math.min(blok, pos - taban); pos -= n;
@@ -362,13 +784,19 @@ export function* satirlarGeriye(yol, blok = SINIR.blok, bitis = 0, baytTavani = 
       let veri;
       if (atla) {
         if (iB < 0) continue; // blok tamamen atlanan satirin icinde
+        const bas = pos + iB + 1;
+        const kucuk = kurtar(bas, atlaSon);
         atla = false; artik = null;
+        if (kucuk) { if (iz) iz.ofset = bas; yield kucuk; }
         veri = blokVeri.subarray(0, iB + 1); // son yeni satirdan sonraki parca atlanan satirin basidir
       } else if (iB < 0) {
-        if (artikN + okunan > SINIR.satir) { artik = null; atla = true; continue; }
+        if (artikN + okunan > SINIR.satir) { atlaSon = artikSon; artik = null; atla = true; continue; }
         veri = artikN ? Buffer.concat([blokVeri, artik]) : blokVeri;
       } else if (artikN + (okunan - (iB + 1)) > SINIR.satir) {
+        const bas = pos + iB + 1;
+        const kucuk = kurtar(bas, artikSon);
         artik = null; // son satir tavani asti: at, oncesini isle
+        if (kucuk) { if (iz) iz.ofset = bas; yield kucuk; }
         veri = blokVeri.subarray(0, iB + 1);
       } else {
         veri = artikN ? Buffer.concat([blokVeri, artik]) : blokVeri;
@@ -381,9 +809,17 @@ export function* satirlarGeriye(yol, blok = SINIR.blok, bitis = 0, baytTavani = 
         i = son > 0 ? veri.lastIndexOf(10, son - 1) : -1;
       }
       artik = veri.subarray(0, son);
+      artikSon = pos + son;
     }
     // Kuyruk penceresi dosyanin ortasinda basladiysa ilk parca yarim satir olabilir.
-    if (taban === 0 && artik && artik.length && !atla) { if (iz) iz.ofset = 0; yield artik; }
+    if (taban === 0 && atla) {
+      const bas = 0;
+      const kucuk = kurtar(bas, atlaSon);
+      if (kucuk) { if (iz) iz.ofset = bas; yield kucuk; }
+    } else if (taban === 0 && artik && artik.length) {
+      if (iz) iz.ofset = 0;
+      yield artik;
+    }
   } finally { try { fs.closeSync(fd); } catch {} }
 }
 
@@ -446,6 +882,38 @@ export function kendiTranskripti(yol) {
   } catch { return { ok: false, neden: yazi('transcript okunamadi', 'transcript could not be read') }; }
 }
 
+// Bir çatalın yalnız ebeveynle birebir aynı olan tam satırlarını devral.
+function ortakBaslangic(yol, ebeveyn) {
+  if (!GUVENLI_KIMLIK.test(ebeveyn)) return 0;
+  const ana = path.join(path.dirname(yol), ebeveyn + '.jsonl');
+  if (!fs.lstatSync(ana, { throwIfNoEntry: false })?.isFile()) return 0;
+  const a = fs.openSync(ana, 'r');
+  try {
+    const b = fs.openSync(yol, 'r');
+    try {
+      const son = Math.min(fs.fstatSync(a).size, fs.fstatSync(b).size, DOKUM_TAVAN_EN_COK);
+      let sinir = 0;
+      for (let i = 0; i < son; i += DOKUM_BLOK) {
+        const bitis = Math.min(son, i + DOKUM_BLOK);
+        const x = aralikOku(a, i, bitis), y = aralikOku(b, i, bitis);
+        let n = 0;
+        while (n < x.length && x[n] === y[n]) n++;
+        const j = x.subarray(0, n).lastIndexOf(10);
+        if (j >= 0) sinir = i + j + 1;
+        if (n !== bitis - i) break;
+      }
+      return sinir;
+    } finally { fs.closeSync(b); }
+  } finally { fs.closeSync(a); }
+}
+
+const dogrulanan = new Map();
+function yabanci(yol, d, ofset) {
+  const k = dogrulanan.get(yol);
+  return k && d?.sessionId != null && d.sessionId !== k.sid &&
+    !(d.sessionId === k.ebeveyn && ofset < k.sinir);
+}
+
 export function dokumDogrula(g, okumaTavani = DOKUM_TAVAN_EN_COK) {
   try {
     const yol = g?.transcript_path;
@@ -460,7 +928,7 @@ export function dokumDogrula(g, okumaTavani = DOKUM_TAVAN_EN_COK) {
     const altAjan = altAjanYolu(gercek) || altAjanYolu(yol);
     if (path.dirname(klasor) !== kok && !altAjan) return ret('dokum-yer');
     if (altAjan) return ret('dokum-alt-ajan');
-    const ilk = ilkDokumSatiri(gercek, DOKUM_TAVAN, true);
+    const ilk = ilkDokumSatiri(gercek, BUYUK_SATIR_TAVANI, true);
     if (ilk?.isSidechain === true) return ret('dokum-alt-ajan');
     if (path.basename(gercek) !== `${sid}.jsonl`) return ret('dokum-ad-uyusmaz');
 
@@ -478,15 +946,11 @@ export function dokumDogrula(g, okumaTavani = DOKUM_TAVAN_EN_COK) {
       if (++kimlikliSatir === 20) break;
     }
     if (!kimlikler.size) return ret('dokum-kimlik-yok');
-    if (kimlikler.has(sid)) {
-      const ilkKimlik = ilk?.sessionId;
-      const kendi = kimlikler.size === 1 && (ilkKimlik == null || ilkKimlik === sid);
-      return { ok: true, yol: gercek, tani: kendi ? 'kendi' : 'devam-catal' };
-    }
-    const [ebeveyn] = kimlikler;
-    if (kimlikler.size === 1 && GUVENLI_KIMLIK.test(ebeveyn) &&
-        fs.lstatSync(path.join(klasor, `${ebeveyn}.jsonl`), { throwIfNoEntry: false })?.isFile()) {
-      return { ok: true, yol: gercek, tani: 'catal-yeni' };
+    const ebeveyn = ilk?.sessionId !== sid ? ilk?.sessionId : null;
+    const sinir = ebeveyn ? ortakBaslangic(gercek, ebeveyn) : 0;
+    if (kimlikler.has(sid) || (sinir && kimlikler.size === 1 && kimlikler.has(ebeveyn))) {
+      dogrulanan.set(gercek, { sid, ebeveyn, sinir });
+      return { ok: true, yol: gercek, tani: !sinir ? 'kendi' : kimlikler.has(sid) ? 'devam-catal' : 'catal-yeni' };
     }
     return ret('dokum-kimlik-uyusmaz');
   } catch { return ret('dokum-okunamadi'); }
@@ -494,7 +958,7 @@ export function dokumDogrula(g, okumaTavani = DOKUM_TAVAN_EN_COK) {
 
 // ---------------------------------------------------------------- mesaj suzme ve temizleme
 // Kullanici adina eklenen sarmalayicilar (Claude Code kendi koyar); gercek soz degildir.
-const ENJEKTE = /^(?:<task-notification>|<command-message>|<command-args>|<local-command|<bash-input>|<bash-output>|<bash-stderr>|caveat:|\[request interrupted|\[request continued|the app was quit while you were working|background \(from the session that started)/i;
+const ENJEKTE = /^(?:<task-notification>|<command-message>|<command-args>|<local-command|<bash-input>|<bash-output>|<bash-stderr>|caveat:\s*the\s+messages\s+below\s+were\s+generated\s+by\s+the\s+user\s+while\s+running\s+local\s+commands\b|\[request interrupted|\[request continued|the app was quit while you were working|background \(from the session that started)/i;
 const BLOK_ADLARI = ['system-reminder', 'local-command-stdout', 'local-command-stderr', 'local-command-caveat', 'user-prompt-submit-hook', 'artifact-view-context'];
 
 // Denetim 17.11.2026 (B2): eslesme TEMBEL degil ACGOZLUDUR. Blogun icine gomulu bir kapanis
@@ -570,6 +1034,20 @@ export function yapiSavun(t) {
   }).join('\n');
 }
 
+function slashKomutu(s) {
+  const etiketler = new Map();
+  const re = /\s*<(command-message|command-name|command-args)>([\s\S]*?)<\/\1>/y;
+  while (re.lastIndex < s.length) {
+    const m = re.exec(s);
+    if (!m || etiketler.has(m[1])) return null;
+    etiketler.set(m[1], m[2].trim());
+  }
+  const ad = etiketler.get('command-name');
+  if (!ad || !/^\/\S+$/.test(ad)) return null;
+  const arg = etiketler.get('command-args') || '';
+  return arg ? `${ad} ${arg}` : ad;
+}
+
 export function blokTemizle(t, tekBlok = true) {
   if (typeof t !== 'string' || !t) return '';
   const tek = tekBlok ? tekYapistirma(t) : null;
@@ -578,13 +1056,10 @@ export function blokTemizle(t, tekBlok = true) {
     return ic ? yapiSavun(alintiSinirla(`${metinler.tekYapistirma}\n${ic}`)) : '';
   }
   t = yapistirmaYerTutucu(t);
-  // Slash komutu: kullanicinin yazdigi "/komut argumanlar" olarak korunur.
-  const cn = /<command-name>([\s\S]*?)<\/command-name>/.exec(t);
-  if (cn) {
-    const ca = /<command-args>([\s\S]*?)<\/command-args>/.exec(t);
-    return yapiSavun(`${cn[1].trim()} ${ca ? ca[1].trim() : ''}`.trim());
-  }
   let s = blokEtiketSil(t).trim();
+  // Slash komutu: yalniz gercek sarmalayici kullanicinin yazdigi "/komut argumanlar" olarak korunur.
+  const slash = slashKomutu(s);
+  if (slash) return yapiSavun(slash);
   if (ENJEKTE.test(s)) return '';
   return yapiSavun(alintiSinirla(s));
 }
@@ -593,6 +1068,7 @@ export function blokTemizle(t, tekBlok = true) {
 // basina 1200 karakterle sinirlanir: alinti kullanicinin kendi sozlerini disari itmesin.
 export function alintiSinirla(s, tavan = 1200) {
   s = s.replace(YANIT_ISARETI, '');
+  if (s.length > tavan && s.includes('>')) s = sirMaskele(s);
   const cikis = []; let harcanan = 0; let kesildi = false;
   for (const l of s.split('\n')) {
     if (!/^\s*>/.test(l)) { cikis.push(l); continue; }
@@ -615,16 +1091,21 @@ export function icerikMetni(icerik) {
   return dolu.length === 1 ? blokTemizle(dolu[0]) : parcalar.join('\n');
 }
 
+function insanMesajiMi(d) {
+  if (!d || d.type !== 'user' || d.message?.role !== 'user') return false;
+  if (d.isMeta || d.isSidechain || d.isCompactSummary || d.isSynthetic || d.sourceToolAssistantUUID || d.toolUseResult) return false;
+  if (d.userType && d.userType !== 'external') return false;
+  if (d.origin && d.origin.kind && d.origin.kind !== 'human') return false; // task-notification vb.
+  if (d.turnOrigin && d.turnOrigin !== 'human') return false; // task_notification, sistem donusleri
+  const c = d.message.content;
+  if (Array.isArray(c) && c.some(b => b && b.type === 'tool_result')) return false;
+  return true;
+}
+
 // Gercek kullanici mesaji mi? Evetse temizlenmis metni, hayirsa null doner.
 export function kullaniciMesaji(d) {
-  if (!d || d.type !== 'user' || d.message?.role !== 'user') return null;
-  if (d.isMeta || d.isSidechain || d.isCompactSummary || d.isSynthetic || d.sourceToolAssistantUUID || d.toolUseResult) return null;
-  if (d.userType && d.userType !== 'external') return null;
-  if (d.origin && d.origin.kind && d.origin.kind !== 'human') return null; // task-notification vb.
-  if (d.turnOrigin && d.turnOrigin !== 'human') return null; // task_notification, sistem donusleri
-  const c = d.message.content;
-  if (Array.isArray(c) && c.some(b => b && b.type === 'tool_result')) return null;
-  const t = icerikMetni(c);
+  if (!insanMesajiMi(d)) return null;
+  const t = icerikMetni(d.message.content);
   return t || null;
 }
 
@@ -655,9 +1136,8 @@ export function esMesaji(d) {
 // Asistan calisirken gonderilen mesajlar type:"user" degil, type:"attachment" /
 // attachment.type:"queued_command" satiri olarak yazilir. ("queue-operation" satirlari sayilmaz: ayni icerik.)
 export function kuyrukMesaji(d) {
-  const a = d?.type === 'attachment' ? d.attachment : null;
-  if (!a || a.type !== 'queued_command' || d.isSidechain) return null;
-  if (!a.origin || a.origin.kind !== 'human') return null;
+  if (!kuyrukInsanMi(d)) return null;
+  const a = d.attachment;
   const p = a.prompt;
   const t = typeof p === 'string' ? blokTemizle(p) : Array.isArray(p) ? icerikMetni(p) : '';
   if (!t) return null;
@@ -837,6 +1317,32 @@ function asistanMetni(d) {
   return t ? { metin: yapiSavun(t), kimlik } : null;
 }
 
+const jsonBosluk = c => c === 0x20 || c === 0x09 || c === 0x0A || c === 0x0D;
+// JSONL satir on-suzgecinde ":" cevresindeki gecerli JSON bosluklarini destekler; dev satirlarda string ayirmaz.
+function jsonAlanVar(satir, anahtar, deger = null) {
+  const metin = typeof satir === 'string';
+  const n = satir.length;
+  const kod = p => metin ? satir.charCodeAt(p) : satir[p];
+  for (let pos = 0; (pos = satir.indexOf(anahtar, pos)) >= 0; ) {
+    const bas = pos;
+    let p = pos + anahtar.length;
+    pos = p;
+    if (bas > 0 && kod(bas - 1) === 0x5C) continue;
+    while (p < n && jsonBosluk(kod(p))) p++;
+    if (p >= n || kod(p) !== 0x3A) continue;
+    if (deger === null) return true;
+    p++;
+    while (p < n && jsonBosluk(kod(p))) p++;
+    if (p + deger.length > n) continue;
+    let esles = true;
+    for (let j = 0; j < deger.length; j++) {
+      if (kod(p + j) !== deger.charCodeAt(j)) { esles = false; break; }
+    }
+    if (esles) return true;
+  }
+  return false;
+}
+
 // Transkriptin sonundan son mesajları (yeni -> eski) ve son skill'leri toplar. İlk AYAR.sonMesajAdedi metin mesajı
 // (kullanıcı ve asistan, konuşma sırasıyla) bütçeye bakılmadan alınır; daha eskiler yalnız kullanıcı mesajıdır ve kalan bütçeye girer.
 // Dosya yoksa/acilamazsa hata firlatir (cagiran loglar).
@@ -849,19 +1355,21 @@ export function topla(yol, { toplam = SINIR.toplam, mesajTavan = SINIR.mesaj, sk
   let harcanan = 0; let doldu = false; let satirNo = 0;
   let gorev = null;
   try { gorev = bagliGorev(yol); } catch { /* görev okunamadıysa oturum bağlı sayılmaz */ }
-  for (const satir of satirlarGeriye(yol, SINIR.blok, t0 + sureMs)) {
+  const konum = {};
+  for (const satir of satirlarGeriye(yol, SINIR.blok, t0 + sureMs, Infinity, konum)) {
     satirNo++;
     const skillBolgesi = satirNo <= skillSatir;
     if (doldu && !skillBolgesi) break;
     if ((satirNo & 255) === 0 && Date.now() - t0 > sureMs) break;
     try {
-      const esOlabilir = Boolean(gorev) && satir.indexOf('"kind":"peer"') >= 0;
-      const kuyruk = !doldu && satir.indexOf('"type":"queued_command"') >= 0 && (satir.indexOf('"kind":"human"') >= 0 || esOlabilir);
-      const kullanici = !doldu && !kuyruk && satir.indexOf('"type":"user"') >= 0 && satir.indexOf('"type":"tool_result"') < 0;
+      const esOlabilir = Boolean(gorev) && jsonAlanVar(satir, '"kind"', '"peer"');
+      const kuyruk = !doldu && jsonAlanVar(satir, '"type"', '"queued_command"') && (jsonAlanVar(satir, '"kind"', '"human"') || esOlabilir);
+      const kullanici = !doldu && !kuyruk && jsonAlanVar(satir, '"type"', '"user"') && !jsonAlanVar(satir, '"type"', '"tool_result"');
       // Aynı message.id'li bloklar araya başka satır girse de tek mesajda birleşir; mesaj listede son bloğunun yerinde durur.
-      const asistan = !doldu && satir.indexOf('"type":"assistant"') >= 0 && satir.indexOf('"type":"text"') >= 0 &&
+      const asistan = !doldu && jsonAlanVar(satir, '"type"', '"assistant"') && jsonAlanVar(satir, '"type"', '"text"') &&
         (sayilan < garanti || [...asistanAcik.keys()].some(k => satir.indexOf(k) >= 0));
       const d = kuyruk || kullanici || asistan ? JSON.parse(satir.toString('utf8')) : null;
+      if (yabanci(yol, d, konum.ofset)) continue;
       if (d && d.type === 'assistant') {
         const a = asistanMetni(d); const acik = a && a.kimlik && asistanAcik.get(a.kimlik);
         if (acik) {
@@ -874,11 +1382,11 @@ export function topla(yol, { toplam = SINIR.toplam, mesajTavan = SINIR.mesaj, sk
           mesajlar.push(m); if (a.kimlik) asistanAcik.set(a.kimlik, m); sayilan++;
           harcanan += Math.min(m.ham.length, asistanTavan);
         }
-      } else if (d && (kuyruk || kullanici)) {
+      } else if (d && (d.type === 'attachment' || d.type === 'user')) {
         let t = null; let zaman = ''; let tip = 'user'; let kaynak = ''; let es = '';
-        const e = esOlabilir ? esMesaji(d) : null;
+        const e = gorev ? esMesaji(d) : null;
         if (e) { t = e.metin; zaman = e.zaman; kaynak = e.kaynak; es = e.ad; tip = d.type === 'attachment' ? 'kuyruk' : 'user'; }
-        else if (kuyruk) { const q = kuyrukMesaji(d); if (q) { t = q.metin; zaman = q.zaman; kaynak = q.kaynak; tip = 'kuyruk'; } }
+        else if (d.type === 'attachment') { const q = kuyrukMesaji(d); if (q) { t = q.metin; zaman = q.zaman; kaynak = q.kaynak; tip = 'kuyruk'; } }
         else { t = kullaniciMesaji(d); zaman = typeof d.timestamp === 'string' ? d.timestamp : ''; }
         if (t) {
           const ms = Date.parse(zaman) || 0;
@@ -895,14 +1403,20 @@ export function topla(yol, { toplam = SINIR.toplam, mesajTavan = SINIR.mesaj, sk
               harcanan += k.length; sayilan++;
               const m = es ? { zaman, metin: k, es } : { zaman, metin: k };
               if (d.uuid) m.u = [d.uuid];
-              if (k !== maskeli) { m.kirpik = true; m.uzunluk = maskeli.length; }
+              if (k !== maskeli) {
+                const kararlar = kirpikKararlari(maskeli, k);
+                if (kararlar.length) m.kararlar = kararlar;
+                m.kirpik = true;
+                const ozgun = BUYUK_OZGUN_UZUNLUK.get(satir);
+                m.uzunluk = Number.isFinite(ozgun) && ozgun > maskeli.length ? ozgun : maskeli.length;
+              }
               mesajlar.push(m);
               if (kaynak) gorulenKaynak.add(kaynak);
               onceki.push({ ms, zaman, tip }); gorulenMetin.set(k, onceki);
             }
           }
         }
-      } else if (skillBolgesi && satir.indexOf('"name":"Skill"') >= 0 && satir.indexOf('"type":"assistant"') >= 0) {
+      } else if (skillBolgesi && jsonAlanVar(satir, '"name"', '"Skill"') && jsonAlanVar(satir, '"type"', '"assistant"')) {
         for (const ad of skillAdlari(JSON.parse(satir.toString('utf8')))) if (!gorulen.has(ad)) { gorulen.add(ad); skiller.push(ad); }
       }
     } catch { /* yarim ya da bozuk satir: atla */ }
@@ -941,9 +1455,9 @@ function dokumBasi(yol) {
 // listesine girmez; compact sonrası görev tanımı olarak birebir geri basılır. Bağlı oturum değilse null.
 export function bagliGorev(yol) {
   for (const satir of dokumBasi(yol).split('\n')) {
-    if (!satir || satir.indexOf('"type":"user"') < 0) continue;
+    if (!satir || !jsonAlanVar(satir, '"type"', '"user"')) continue;
     let d; try { d = JSON.parse(satir); } catch { continue; }
-    if (!d || d.type !== 'user' || d.isSidechain || d.message?.role !== 'user' || d.isMeta || d.isCompactSummary) continue;
+    if (yabanci(yol, d, Infinity) || !d || d.type !== 'user' || d.isSidechain || d.message?.role !== 'user' || d.isMeta || d.isCompactSummary) continue;
     const c = d.message.content;
     if (Array.isArray(c) && c.some(x => x && x.type === 'tool_result')) continue;
     if (d.turnOrigin !== 'host_synthetic') return null;
@@ -959,10 +1473,10 @@ export function bagliGorev(yol) {
 // ---------------------------------------------------------------- süren işin izi
 // Özet modelin yazdığı metindir; yapılacaklar listesi, verilen işler ve son adım ise dökümde araç çağrısı
 // olarak durur. Bunlar compact anında dökümden okunur ve özetten bağımsız geri basılır.
-const IZ = { bayt: 96 * 1024 * 1024, satir: 256 * 1024, sureMs: 2000, plan: 40, planKarakter: 1500, isci: 24, isciTaban: 16, isciTopla: 80, karar: 20, kararTopla: 400, asistanTopla: 160, kararSakla: 120, kararKarakter: 320, kararTam: 2000, cagri: 4, soz: 3, dosya: 10, skill: 12, taban: 1800, genis: 8000, asistanKarakter: 240 };
+const IZ = { bayt: 96 * 1024 * 1024, satir: 256 * 1024, sureMs: 2000, plan: 40, planKarakter: 1500, isci: 24, isciTaban: 16, isciTopla: 80, karar: 20, kararTopla: 400, asistanTopla: 160, kararSakla: 120, kararKarakter: 320, kararTam: 2000, kararTarama: 2 * 1024 * 1024, kararSatir: 16 * 1024, kararSatirSayisi: 200000, kararBayt: 4 * 1024 * 1024, cagri: 4, soz: 3, dosya: 10, skill: 12, taban: 1800, genis: 8000, asistanKarakter: 240 };
 const BASLATMA = /agentId: |running in background with ID|^Started session/;
 const DOSYA_ARACI = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/;
-const DOSYA_IPUCU = ['"name":"Edit"', '"name":"Write"', '"name":"MultiEdit"', '"name":"NotebookEdit"'];
+const DOSYA_IPUCU = ['"Edit"', '"Write"', '"MultiEdit"', '"NotebookEdit"'];
 
 const VARLIK = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 function tekSatir(s, tavan) {
@@ -1046,29 +1560,72 @@ export function kararKisa(metin, tavan = IZ.kararKarakter) {
 
 // Yapıştırma yer tutucusunun kendi sözleri ("talimat değil") karar sanılmasın.
 const YER_TUTUCU = new RegExp(metinler.yapistirma('\u0000').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\u0000', '\\d+'), 'g');
+const ORNEK_SATIR = /^(?:örnek|example)\s*[:：]/iu;
 // Mesajdaki karar ve düzeltme cümleleri (birebir; alıntı, yapıştırma yer tutucusu ve kod satırı sayılmaz).
 export function kararCumleleri(metin) {
-  const cikis = [];
-  let kod = '';
+  const katmanlar = [0, 1, 2].map(() => ({ liste: [], halka: 0 }));
+  let sira = 0;
+  const ekle = c => {
+    const p = Math.max(0, Math.min(2, guclu({ metin: c })));
+    const k = katmanlar[p];
+    const kayit = { c, sira: sira++ };
+    if (k.liste.length < IZ.kararTopla) { k.liste.push(kayit); return; }
+    k.liste[k.halka] = kayit; k.halka = (k.halka + 1) % IZ.kararTopla;
+  };
+  let kod = ''; let ornek = false;
   const ham = String(metin);
   const yapistirma = ham.startsWith(metinler.tekYapistirma);
-  for (const satir of ham.split('\n')) {
+  let son = ham.length;
+  if (ham.length > IZ.kararTarama) {
+    son = ham.lastIndexOf('\n', IZ.kararTarama - 1);
+    if (son < 0) return [];
+  }
+  let bas = 0; let satirSayisi = 0;
+  while (bas <= son && satirSayisi < IZ.kararSatirSayisi) {
+    const yeniSatir = ham.indexOf('\n', bas);
+    const bitis = yeniSatir < 0 || yeniSatir > son ? son : yeniSatir;
+    const satir = ham.slice(bas, bitis);
+    bas = bitis + 1; satirSayisi++;
+    if (satir.length > IZ.kararSatir) {
+      if (!kod) {
+        const cit = /^(`{3,}|~{3,})/.exec(satir.slice(0, 256).trimStart());
+        if (cit) kod = cit[1];
+        ornek = false;
+      }
+      continue;
+    }
     const l = satir.replace(/\s+/g, ' ').trim();
     if (kod) {
       if (l.startsWith(kod) && !l.slice(kod.length).replaceAll(kod[0], '').trim()) kod = '';
       continue;
     }
     const cit = /^(`{3,}|~{3,})/.exec(l);
-    if (cit) { kod = cit[1]; continue; }
-    if (!l || /^[>[{}<|"'“›]/.test(l)) continue;
+    if (cit) { kod = cit[1]; ornek = false; continue; }
+    if (!l) continue;
+    if (/^(?: {4}|\t)/.test(satir)) { ornek = false; continue; }
+    if (ORNEK_SATIR.test(l)) { ornek = !l.replace(ORNEK_SATIR, '').trim(); continue; }
+    if (ornek) { ornek = false; continue; }
+    if (/^[>[{}<|"'“›]/.test(l)) continue;
     for (const c of l.split(/(?<=[.!?…])\s+/)) {
       const t = c.replace(/^(?:[-*•]+\s*|\d+[.)]\s+)/, '').trim();
       const aday = t.replace(YER_TUTUCU, '').replace(NEZAKET, '').trim();
       // Soru karar değildir; içinde açık yasak ya da düzeltme varsa, "tamam?" ile bitiyorsa ya da noktasız uzun sözse kalır.
       if (aday.endsWith('?') && aday.length <= 160 && !DUZELTME.test(aday) && !/(?<![\p{L}])(?:tamam|ok(?:ey)?|anla[sş]t[ıi]k)(?:\s+m[ıi])?\?$/iu.test(aday)) continue;
-      if (KISA_KARAR.test(aday.replaceAll('İ', 'i')) || (aday.length >= 12 && (kararDeseni.test(aday.replaceAll('İ', 'i')) || tercihAlani(aday) || /(?:vazgeçtim|iptal ettim|düzeltme|tercihim değişti)/iu.test(aday)))) cikis.push(tekSatir(t, IZ.kararTam));
+      if (/^(?:teslim(?: tarihi| saati)?|son tarih|deadline|due date)\s*[:=]\s*\d/iu.test(aday) || KISA_KARAR.test(aday.replaceAll('İ', 'i')) || (aday.length >= 12 && (kararDeseni.test(aday.replaceAll('İ', 'i')) || tercihAlani(aday) || /(?:vazgeçtim|iptal ettim|düzeltme|tercihim değişti)/iu.test(aday)))) ekle(tekSatir(t, IZ.kararTam));
     }
   }
+  let kalan = IZ.kararTopla;
+  const secilen = [];
+  for (const p of [2, 1, 0]) {
+    if (kalan <= 0) break;
+    const k = katmanlar[p];
+    const sirali = k.halka ? [...k.liste.slice(k.halka), ...k.liste.slice(0, k.halka)] : k.liste;
+    const adet = Math.min(kalan, sirali.length);
+    if (!adet) continue;
+    secilen.push(...sirali.slice(-adet));
+    kalan -= adet;
+  }
+  const cikis = secilen.sort((a, b) => a.sira - b.sira).map(x => x.c);
   // Aynı mesajda aynı tercihin düzeltilmesinde son ifade geçerli.
   const alanlar = new Set();
   const tekil = cikis.reverse().filter(c => {
@@ -1079,6 +1636,28 @@ export function kararCumleleri(metin) {
   }).reverse();
   // Yapıştırılan metin başkasının sözü de olabilir; karar satırı bunu söyler.
   return yapistirma ? tekil.map(c => metinler.yapistirmaKarari + c) : tekil;
+}
+
+// Kırpılan mesajın ortasındaki kararları, görünen baş/sondan sonra ve mesaj başına saklama tavanıyla döndür.
+export function kirpikKararlari(maskeli, gorunen, tavan = IZ.kararSakla) {
+  if (!tavan) return [];
+  const gorulen = new Set();
+  const kararlar = [];
+  for (const c of kararCumleleri(maskeli).reverse()) {
+    const anahtar = c.replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr');
+    if (gorulen.has(anahtar)) continue;
+    gorulen.add(anahtar); kararlar.push(c);
+  }
+  const gizli = kararlar.filter(c => !gorunen.includes(c));
+  const acik = kararlar.filter(c => gorunen.includes(c));
+  const puanli = liste => liste.map((c, sira) => ({ c, sira, puan: guclu({ metin: c }) }))
+    .sort((a, b) => b.puan - a.puan || a.sira - b.sira).map(x => x.c);
+  const secim = new Set();
+  for (const c of [...puanli(gizli), ...puanli(acik)]) {
+    if (secim.size >= tavan) break;
+    secim.add(c);
+  }
+  return kararlar.filter(c => secim.has(c));
 }
 
 // Kısa onay neyi onayladığını tek başına söylemez ("ikisini de uygula"). Yanıtlanan soru ya da alıntı yanına yazılır.
@@ -1218,16 +1797,20 @@ export function izTopla(yol, { sureMs = IZ.sureMs, bayt = IZ.bayt, bagli = false
   const asistanKararlar = []; const asistanSet = new Set();
   // Taramada tavandan fazlası toplanır: basılan liste izBiriktir'de kısalır, fazlası karar arşivine gider.
   const asistanTopla = AYAR.asistanKararTavani ? Math.max(IZ.asistanTopla, AYAR.asistanKararTavani) : 0;
-  let oturumlar = ''; let satirNo = 0;
+  let oturumlar = ''; let satirNo = 0; let kararHam = 0;
   const kararEkle = (t, zaman) => {
-    for (const c of kararCumleleri(t)) {
-      if (kararlar.length >= IZ.kararTopla || kararSet.has(c)) continue;
-      kararSet.add(c); kararlar.push({ zaman, metin: c });
+    const maskeli = sirMaskele(t);
+    for (const c of kararCumleleri(maskeli).reverse()) {
+      const metin = sirMaskele(c);
+      const anahtar = metin.replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr');
+      if (kararlar.length >= IZ.kararTopla || kararSet.has(anahtar)) continue;
+      kararSet.add(anahtar); kararlar.push({ zaman, metin });
     }
   };
   const ekle = (metin, zaman) => {
-    if (!metin || kararlar.length >= IZ.kararTopla || kararSet.has(metin)) return;
-    kararSet.add(metin); kararlar.push({ zaman, metin });
+    const anahtar = typeof metin === 'string' ? metin.replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr') : '';
+    if (!anahtar || kararlar.length >= IZ.kararTopla || kararSet.has(anahtar)) return;
+    kararSet.add(anahtar); kararlar.push({ zaman, metin });
   };
   let yanitlar = []; // geriye taramada: önündeki asistan sözünü bekleyen kısa kullanıcı yanıtları
   const an = (kimlik, satir, zaman) => { if (!sonDurum.has(kimlik)) sonDurum.set(kimlik, { satir, zaman }); };
@@ -1250,27 +1833,34 @@ export function izTopla(yol, { sureMs = IZ.sureMs, bayt = IZ.bayt, bagli = false
     const tur = /The session "[^"\n]*" you started \((local_[0-9a-f-]+)\) ([^.\n]*)/g;
     for (let m; (m = tur.exec(t)); ) an(m[1], m[2], zaman);
   };
-  for (const satir of satirlarGeriye(yol, SINIR.blok, t0 + sureMs, bayt)) {
+  const konum = {};
+  for (const satir of satirlarGeriye(yol, SINIR.blok, t0 + sureMs, bayt, konum)) {
     if ((++satirNo & 255) === 0 && Date.now() - t0 > sureMs) break;
     try {
+      const buyuk = satir.length > IZ.satir;
+      if (buyuk && Date.now() - t0 > sureMs) break;
       // Okunmayan büyük söz satırının ötesindeki soru, bekleyen yanıtın sorusu sayılamaz.
-      if (yanitlar.length && satir.length > IZ.satir && satir.indexOf('"tool_result"') < 0 && (satir.indexOf('"type":"text"') >= 0 || satir.indexOf('"type":"user"') >= 0)) yanitlar = [];
+      if (yanitlar.length && buyuk && !jsonAlanVar(satir, '"type"', '"tool_result"') && (jsonAlanVar(satir, '"type"', '"text"') || jsonAlanVar(satir, '"type"', '"user"'))) yanitlar = [];
       const yakin = cagri.length < IZ.cagri || soz.length < IZ.soz;
-      const asistan = satir.indexOf('"type":"assistant"') >= 0 && (yakin || bekleyen.size > 0 || (yanitlar.length && satir.length <= IZ.satir && satir.indexOf('"type":"text"') >= 0) ||
-        (!planBitti && (satir.indexOf('update_plan') >= 0 || satir.indexOf('"name":"TodoWrite"') >= 0)) ||
-        (dosyalar.length < IZ.dosya && DOSYA_IPUCU.some(a => satir.indexOf(a) >= 0)) ||
-        (skiller.length < IZ.skill && satir.indexOf('"name":"Skill"') >= 0) ||
-        (asistanKararlar.length < asistanTopla && satir.length <= IZ.satir && satir.indexOf('"type":"text"') >= 0));
-      const diger = satir.length <= IZ.satir && (satir.indexOf('"tool_result"') >= 0 || satir.indexOf('task-notification') >= 0 ||
-        satir.indexOf('"answers":') >= 0 || satir.indexOf('you started (') >= 0 || (!oturumlar && satir.indexOf('Linked sessions now') >= 0));
-      const soyleyen = !asistan && kararlar.length < IZ.kararTopla && satir.length <= IZ.satir && satir.indexOf('"tool_result"') < 0 &&
-        (satir.indexOf('"type":"user"') >= 0 || satir.indexOf('"type":"queued_command"') >= 0);
-      if (!asistan && !diger && !soyleyen) continue;
+      const asistan = jsonAlanVar(satir, '"type"', '"assistant"') && (yakin || bekleyen.size > 0 || (yanitlar.length && satir.length <= IZ.satir && jsonAlanVar(satir, '"type"', '"text"')) ||
+        (!planBitti && (satir.indexOf('update_plan') >= 0 || jsonAlanVar(satir, '"name"', '"TodoWrite"'))) ||
+        (dosyalar.length < IZ.dosya && DOSYA_IPUCU.some(a => jsonAlanVar(satir, '"name"', a))) ||
+        (skiller.length < IZ.skill && jsonAlanVar(satir, '"name"', '"Skill"')) ||
+        (asistanKararlar.length < asistanTopla && satir.length <= IZ.satir && jsonAlanVar(satir, '"type"', '"text"')));
+      const diger = satir.length <= IZ.satir && (jsonAlanVar(satir, '"type"', '"tool_result"') || satir.indexOf('task-notification') >= 0 ||
+        jsonAlanVar(satir, '"answers"') || satir.indexOf('you started (') >= 0 || (!oturumlar && satir.indexOf('Linked sessions now') >= 0));
+      const soyleyen = !asistan && kararlar.length < IZ.kararTopla && satir.length <= IZ.satir && !jsonAlanVar(satir, '"type"', '"tool_result"') &&
+        (jsonAlanVar(satir, '"type"', '"user"') || jsonAlanVar(satir, '"type"', '"queued_command"'));
+      const buyukSoyle = buyuk && kararHam + satir.length <= IZ.kararBayt && kararlar.length < IZ.kararTopla &&
+        !jsonAlanVar(satir, '"type"', '"tool_result"') &&
+        (jsonAlanVar(satir, '"type"', '"user"') || jsonAlanVar(satir, '"type"', '"queued_command"'));
+      if (buyukSoyle) kararHam += satir.length;
+      if (!asistan && !diger && !soyleyen && !buyukSoyle) continue;
       const s = satir.toString('utf8');
-      const kart = diger && s.includes('"answers":') && s.includes('"toolUseResult"');
-      if (!asistan && !soyleyen && !kart && !kimlikVar.test(s) && (oturumlar || s.indexOf('Linked sessions now') < 0)) continue;
+      const kart = diger && jsonAlanVar(s, '"answers"') && s.includes('"toolUseResult"');
+      if (!asistan && !soyleyen && !buyukSoyle && !kart && !kimlikVar.test(s) && (oturumlar || s.indexOf('Linked sessions now') < 0)) continue;
       const d = JSON.parse(s);
-      if (!d || d.isSidechain || d.isCompactSummary) continue;
+      if (!d || d.isSidechain || d.isCompactSummary || yabanci(yol, d, konum.ofset)) continue;
       const zaman = typeof d.timestamp === 'string' ? d.timestamp : '';
       if (soyleyen) {
         const k = kuyrukMesaji(d); const e = !k && bagli ? esMesaji(d) : null;
@@ -1282,6 +1872,12 @@ export function izTopla(yol, { sureMs = IZ.sureMs, bayt = IZ.bayt, bagli = false
             ekle(bag, z); kararEkle(m, z);
             if (!bag && yanitlar.length < 20) yanitlar.push({ m, z });
           }
+        }
+      } else if (buyukSoyle) {
+        const k = kuyrukMesaji(d); const e = !k && bagli ? esMesaji(d) : null;
+        if (!e) {
+          const m = k ? k.metin : kullaniciMesaji(d) || '';
+          if (m) kararEkle(m, k?.zaman || zaman);
         }
       }
       if (kart) for (const y of kartYanitlari(d)) ekle(y, zaman);
@@ -1328,7 +1924,7 @@ export function izTopla(yol, { sureMs = IZ.sureMs, bayt = IZ.bayt, bagli = false
             }
           }
         }
-      } else if (d.type === 'user') {
+      } else if (d.type === 'user' && !buyuk) {
         if (typeof c === 'string') duzMetin(c, zaman);
         else if (Array.isArray(c)) {
           for (const b of c) {
@@ -1588,15 +2184,15 @@ export function olayEslestir(kayit, yol) {
       for (let i = ilk; i < satirlar.length; i++) {
         const satir = satirlar[i];
         const sinirAdayi = satir.includes('"compact_boundary"');
-        const kuyruk = satir.includes('"type":"queued_command"') && satir.includes('"kind":"human"');
-        const kullanici = !kuyruk && satir.includes('"type":"user"') && !satir.includes('"type":"tool_result"');
+        const kuyruk = jsonAlanVar(satir, '"type"', '"queued_command"') && jsonAlanVar(satir, '"kind"', '"human"');
+        const kullanici = !kuyruk && jsonAlanVar(satir, '"type"', '"user"') && !jsonAlanVar(satir, '"type"', '"tool_result"');
         if (!sinirAdayi && !kuyruk && !kullanici) continue;
         try {
           const d = JSON.parse(satir);
           if (sinirAdayi && d?.type === 'system' && d.subtype === 'compact_boundary') sinir++;
           // Elle compact: /compact komut satiri dokume sinirdan SONRA duser (olculdu 29.11.2026);
           // olayi baslatan komuttur, yeni soz sayilmaz.
-          const t = kullanici ? kullaniciMesaji(d) : (kuyruk ? kuyrukMesaji(d)?.metin : null);
+          const t = d?.type === 'user' ? kullaniciMesaji(d) : (d?.type === 'attachment' ? kuyrukMesaji(d)?.metin : null);
           if (t && !/^\/compact(?:\s|$)/.test(t)) yeni++;
         } catch { /* bozuk satir: atla */ }
       }
@@ -1639,7 +2235,7 @@ export function altAjanDokumu(g) {
 // Temizlenmis metin ya da null. Dosya basindan okunur, dosyanin tamami taranmaz.
 export function altAjanGorevi(yol) {
   for (const satir of dokumBasi(yol).split('\n')) {
-    if (!satir || satir.indexOf('"type":"user"') < 0) continue;
+    if (!satir || !jsonAlanVar(satir, '"type"', '"user"')) continue;
     let d; try { d = JSON.parse(satir); } catch { continue; }
     if (!d || d.type !== 'user' || d.isSidechain !== true || d.message?.role !== 'user') continue;
     if (d.isMeta || d.isCompactSummary || d.isSynthetic || d.sourceToolAssistantUUID || d.toolUseResult) continue;
@@ -1720,7 +2316,12 @@ const BASLIKLAR = {
 };
 const zamanDegeri = x => Date.parse(x.zaman) || 0;
 const yeniOnce = (a, b) => zamanDegeri(b) - zamanDegeri(a);
-const guclu = x => { const s = kendiSozu(x.metin); return DUZELTME.test(s) ? 2 : SECIM.test(s) ? 1 : 0; };
+const YASAK = /(?<![\p{L}])(?:asla|yasak|silme|yapma|dokunma|g[oö]nderme|de[gğ]i[sş]tirme|kullanma|olmas[ıi]n|istemiyo(?:r?um|m|ruz|z)|vazge[cç]|iptal(?: ettim)?|never|do\s+not|don't|must\s+not|forbid(?:den)?)(?![\p{L}])/iu;
+const SAYI_KISITI = /(?:\d{1,2}[:.]\d{2}|\d{1,2}\s+(?:ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+\d{4})?|\d{4}-\d{2}-\d{2}|(?<![\p{L}])(?:teslim|son\s+tarih|bitiş|en\s+geç|deadline|due\s+date|no\s+later\s+than|at\s+the\s+latest|kadar|toplam|en\s+az|en\s+çok|en\s+fazla|en\s+erken|tam|sadece|yalnız|limit|maksimum|minimum|exactly|at\s+least|at\s+most|up\s+to|no\s+more\s+than)(?![\p{L}])[^.!?\n]{0,48}\d|\d[\d.,]*\s*(?:satır|adet|sayfa|karakter|kelime|saniye|dakika|saat|gün|hafta|ay|yıl|%|tl|usd|eur|mb|kb|gb|px|cm|mm|kg|lines?|rows?|items?|pages?|characters?|chars?|words?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|percent)(?![\p{L}]))/iu;
+const guclu = x => {
+  const s = kendiSozu(x.metin).replace(/^- \((?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d(?:\.\d{3})?Z\)\s*/, '');
+  return DUZELTME.test(s) || YASAK.test(s) || SAYI_KISITI.test(s) ? 2 : SECIM.test(s) ? 1 : 0;
+};
 
 // Birbirinden bağımsız tercihleri yalnız aynı açık alan adıyla değiştir.
 // Serbest metindeki olası çelişkileri tahminle silme.
@@ -1787,7 +2388,7 @@ export function izBiriktir(sonuc, onceki, { sinirsiz = false } = {}) {
       const asistan = m.rol === 'asistan';
       // Ortası kırpıldıysa silinmiş kod çitleri hakkında çıkarım yapma.
       const tam = !kirpikMi(m) && !/(?:karakter atlandı|characters skipped|characters omitted)/i.test(m.metin);
-      const karar = asistan ? [] : (Array.isArray(m.kararlar) ? m.kararlar : tam ? kararCumleleri(m.metin) : []);
+      const karar = asistan ? [] : (Array.isArray(m.kararlar) ? m.kararlar : tam ? kararCumleleri(m.metin).reverse() : []);
       for (const metin of karar) if (typeof metin === 'string') ek.kararlar.push({zaman, metin});
       if (tam) for (const metin of olayCumleleri(m.metin)) {
         if (!karar.includes(metin) && !(asistan && asistanKarari(metin))) ek[asistan ? 'sonuclar' : 'olaylar'].push({zaman, metin});

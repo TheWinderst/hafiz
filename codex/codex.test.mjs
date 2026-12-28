@@ -215,6 +215,108 @@ test('kök oturum: PreCompact çalışmamış olsa da SessionStart dökümden ca
   assert.ok(basilan(b).includes('yalnız döküm'));
 });
 
+test('kök oturum: yalnız yedek dökümdeki yeni düzeltme eski PreCompact kaydını gizlemez', () => {
+  const sid = 'yedek-duzeltme';
+  const yol = rollout(sid, [meta(sid), yedekKul('Renk tercihim: MAVİ olsun.')]);
+  assert.equal(kos('codex-oncesi.mjs', girdi(sid, yol)).kod, 0);
+  assert.equal(oku(durumDosya(sid)).mesajlar[0].metin, 'Renk tercihim: MAVİ olsun.');
+  fs.appendFileSync(yol, yedekKul('Renk tercihim: KIRMIZI olsun.') + '\n');
+  const ctx = basilan(kos('codex-geri-yukle.mjs', compactGirdi(sid, yol)));
+  assert.match(ctx, /Renk tercihim: KIRMIZI olsun\./);
+  assert.ok(ctx.indexOf('KIRMIZI') < ctx.indexOf('MAVİ'), 'yeni düzeltme üstte');
+});
+
+test('kök oturum: PreCompact olmadan ikinci compact yeni nihai yanıtı eski durumla gizlemez', () => {
+  const sid = 'ikinci-compact';
+  const soz = 'Tabloyu olduğu gibi koru.';
+  const yol = rollout(sid, [meta(sid), kul(soz), asistanSonuc('İlk nihai yanıt.')]);
+  assert.equal(kos('codex-oncesi.mjs', girdi(sid, yol)).kod, 0);
+  const gecmis = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: soz }] }];
+  const ilkCompact = compacted('BİRİNCİ ÖZET', gecmis, new Date(Date.now() + 1000).toISOString());
+  const ikinci = JSON.parse(compacted('İKİNCİ ÖZET', gecmis, new Date(Date.now() + 3000).toISOString()));
+  ikinci.payload.retained_context = {
+    incomplete: false, user_messages_incomplete: false, message_retention: { thread_id: sid },
+    user_messages: [{ text: soz, complete: true }]
+  };
+  fs.appendFileSync(yol, [ilkCompact, asistanSonuc('YENİ-NİHAİ: tablo güncellendi.'), JSON.stringify(ikinci)].join('\n') + '\n');
+  const ctx = basilan(kos('codex-geri-yukle.mjs', compactGirdi(sid, yol)));
+  assert.match(ctx, /YENİ-NİHAİ: tablo güncellendi\./);
+});
+
+test('kök oturum: yeni nihai asistan yanıtı taze önbelleği eskitir', () => {
+  const sid = 'yeni-asistan';
+  const yol = rollout(sid, [meta(sid), kul('ilk söz'), asistanSonuc('ESKİ NİHAİ YANIT')]);
+  assert.equal(kos('codex-oncesi.mjs', girdi(sid, yol)).kod, 0);
+  fs.appendFileSync(yol, asistanSonuc('YENİ NİHAİ YANIT') + '\n');
+  const ctx = basilan(kos('codex-geri-yukle.mjs', compactGirdi(sid, yol)));
+  assert.match(ctx, /YENİ NİHAİ YANIT/);
+});
+
+test('kök oturum: uzun araç boşluğundaki tek compact retained_context eşleşmesini yinelemez', () => {
+  const sid = 'uzun-bosluk';
+  const soz = 'Arşiv için LİMON kararını koru.';
+  const ek = 'KİRAZ eki kalsın.';
+  const yol = rollout(sid, [meta(sid), kul(ek), kul(soz)]);
+  assert.equal(kos('codex-oncesi.mjs', girdi(sid, yol)).kod, 0);
+  const yeni = kul('Son tercih: TURUNCU.');
+  const buyukArac = JSON.stringify({ timestamp: zaman(), type: 'response_item', payload: {
+    type: 'function_call_output', call_id: 'c1', output: 'x'.repeat(13 * 1024 * 1024)
+  } });
+  const gecmis = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: soz }] }];
+  const olay = JSON.parse(compacted('ÖZET', gecmis, new Date().toISOString()));
+  olay.payload.retained_context = {
+    incomplete: false, user_messages_incomplete: false, message_retention: { thread_id: sid },
+    user_messages: [{ text: soz, complete: true }]
+  };
+  fs.appendFileSync(yol, [yeni, buyukArac, JSON.stringify(olay)].join('\n') + '\n');
+  const ctx = basilan(kos('codex-geri-yukle.mjs', compactGirdi(sid, yol)));
+  assert.match(ctx, /Son tercih: TURUNCU\./);
+  assert.match(ctx, /KİRAZ eki kalsın\./);
+  assert.ok(!ctx.includes(soz), 'tam taşınan mesaj yinelenmez');
+});
+
+test('kök oturum: yedek kopya ana kaydı bozmadan retained_context eşleşmesini ayıklar', () => {
+  const sid = 'yedek-yinelenme';
+  const soz = 'Arşiv için LİMON kararını koru.';
+  const ek = 'KİRAZ eki kalsın.';
+  const yol = rollout(sid, [meta(sid), kul(ek), kul(soz), yedekKul(soz)]);
+  assert.equal(kos('codex-oncesi.mjs', girdi(sid, yol)).kod, 0);
+  const gecmis = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: soz }] }];
+  const olay = JSON.parse(compacted('ÖZET', gecmis, new Date().toISOString()));
+  olay.payload.retained_context = {
+    incomplete: false, user_messages_incomplete: false, message_retention: { thread_id: sid },
+    user_messages: [{ text: soz, complete: true }]
+  };
+  fs.appendFileSync(yol, JSON.stringify(olay) + '\n');
+  const ctx = basilan(kos('codex-geri-yukle.mjs', compactGirdi(sid, yol)));
+  assert.match(ctx, /KİRAZ eki kalsın\./);
+  assert.ok(!ctx.includes(soz), 'retained mesaj ikinci kez basılmaz');
+});
+
+test('kök oturum: sınırlı tarama kanıtsız kalınca canlı okuma yeni düzeltmeyi getirir', () => {
+  const sid = 'sinirli-tarama';
+  const yol = rollout(sid, [meta(sid), kul('İlk tercih: MAVİ.')]);
+  assert.equal(kos('codex-oncesi.mjs', girdi(sid, yol)).kod, 0);
+  const buyukArac = JSON.stringify({ timestamp: zaman(), type: 'response_item', payload: {
+    type: 'function_call_output', call_id: 'c1', output: 'x'.repeat(13 * 1024 * 1024)
+  } });
+  fs.appendFileSync(yol, [kul('Son tercih: TURUNCU.'), buyukArac].join('\n') + '\n');
+  const ctx = basilan(kos('codex-geri-yukle.mjs', compactGirdi(sid, yol)));
+  assert.match(ctx, /Son tercih: TURUNCU\./);
+  assert.ok(ctx.indexOf('TURUNCU') < ctx.indexOf('MAVİ'), 'yeni düzeltme üstte');
+});
+
+test('kök oturum: boş ya da okunamayan dökümde taze önbellek korunur', () => {
+  const sid = 'bos-dokum';
+  const yol = rollout(sid, [meta(sid), kul('kayıtlı söz')]);
+  assert.equal(kos('codex-oncesi.mjs', girdi(sid, yol)).kod, 0);
+  fs.writeFileSync(yol, meta(sid) + '\n');
+  const ctx = basilan(kos('codex-geri-yukle.mjs', compactGirdi(sid, yol)));
+  assert.match(ctx, /kayıtlı söz/);
+  const okunamayan = C.durumHazirla({ session_id: sid }, path.join(KOK, 'olmayan-dokum.jsonl'));
+  assert.deepEqual(okunamayan.mesajlar.map(m => m.metin), ['kayıtlı söz']);
+});
+
 test('kök oturum: arşivlenmiş oturum klasörü de kabul edilir', () => {
   const sid = 'kok-arsiv'; const yol = rollout(sid, [meta(sid), kul('arşivdeki söz')], CODEX, 'archived_sessions');
   assert.equal(kos('codex-oncesi.mjs', girdi(sid, yol)).kod, 0);

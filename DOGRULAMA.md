@@ -13,6 +13,8 @@ npm test
 | 20 ardışık kısaltma, düzeltmeler, eksik ve yinelenen mesajlar | `node --test hooks/compact-zincir.test.mjs` |
 | Yapıştırılan istekler, kısa onaylar, soru kartı yanıtları | `node --test hooks/compact-yanit.test.mjs` |
 | Karar arşivi ve şişen özet uyarısı | `node --test hooks/compact-arsiv.test.mjs` |
+| Büyük ekler, sıradaki insan mesajları ve son satır düzeltmeleri | `node --test hooks/compact-buyuk.test.mjs` |
+| Uzun mesajların ortasındaki karar ve yasaklar | `node --test hooks/compact-orta.test.mjs` |
 | Sır maskeleme ve çok büyük kayıt satırları | `node --test hooks/compact-guvence.test.mjs` |
 | Kısaltma eşiği, elle kısaltma, etkin araç çalışması | `node --test hooks/compact-kapisi.test.mjs` |
 | İş sırası, görev kimlikleri, zaman ve görünür kayıtlar | `node --test hooks/compact-iz.test.mjs` |

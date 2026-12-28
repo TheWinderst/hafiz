@@ -34,6 +34,7 @@ const ASISTAN_SOZ = 3;              // saklanan son nihai yanıt sayısı
 const ASISTAN_BAYT = 48 * 1024 * 1024; // asistan sonuçları için dökümün sonundan taranan en çok bayt (tarama sureMs ile de sınırlıdır)
 const ASISTAN_HAM = 256 * 1024;     // bundan uzun yanıtta karar taranmaz
 const KARAR_PAYI = 2400;
+const KARAR_TOPLA = 400;            // bütçeye sığmayan eski insan mesajlarından saklanan karar tavanı
 const MIN_KISA = 80;                // adil kısaltmanın en küçük mesaj tavanı
 const ILK_TABAN = 600;              // en yeni mesaj dar bütçede de en az bu kadar uzun kalır
 
@@ -258,9 +259,23 @@ function skillAdlari(satir) {
 // ---------------------------------------------------------------- toplama
 // Son `garanti` mesaj toplam bütçeye bakılmadan alınır; daha eskiler kalan bütçeye girer.
 function toplayici(toplam, mesajTavan, garanti = 0) {
-  const t = { liste: [], harcanan: 0, doldu: false, idler: new Set(), metinler: new Map() };
+  const t = { liste: [], harcanan: 0, doldu: false, idler: new Set(), metinler: new Map(), kararlar: [], kararSet: new Set() };
+  // Bütçe dolduktan sonra eski insan mesajlarının kararlarını kaybetme; yalnız karar cümlelerini sakla.
+  const kararEkle = (maskeli, zaman) => {
+    if (t.kararlar.length >= KARAR_TOPLA) return;
+    for (const c of O.kirpikKararlari(maskeli, '', KARAR_TOPLA)) {
+      if (t.kararlar.length >= KARAR_TOPLA) break;
+      const anahtar = c.replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr');
+      if (t.kararSet.has(anahtar)) continue;
+      t.kararSet.add(anahtar); t.kararlar.push({ zaman, metin: c });
+    }
+  };
   t.ekle = m => {
-    if (!m.metin || t.doldu) return;
+    if (!m.metin) return;
+    if (t.doldu) {
+      if (m.id) { if (t.idler.has(m.id)) return; t.idler.add(m.id); }
+      kararEkle(sirMaskele(m.metin), m.zaman); return;
+    }
     const ms = Date.parse(m.zaman) || 0;
     const maskeli = sirMaskele(m.metin);
     const k = kirp(maskeli, mesajTavan);
@@ -268,13 +283,18 @@ function toplayici(toplam, mesajTavan, garanti = 0) {
     // aynı kimlik; aynı kayıt; ya da aynı sözün farklı kayıt türünde (UserMessage / eski user_message) 2 dk içinde görünmesi
     const kopya = (m.id && t.idler.has(m.id)) || onceki.some(o => (o.ms === ms && o.zaman === m.zaman && o.tip === m.tip) || (o.tip !== m.tip && Math.abs(o.ms - ms) < 120000));
     if (kopya) return;
-    if (t.liste.length >= garanti && t.harcanan + k.length > toplam) { t.doldu = true; return; }
+    if (t.liste.length >= garanti && t.harcanan + k.length > toplam) {
+      t.doldu = true;
+      if (m.id) t.idler.add(m.id);
+      kararEkle(maskeli, m.zaman);
+      return;
+    }
     const kayit = { zaman: m.zaman, metin: k };
     // Kırpma bir kod çitini de silebilir. Kararları önce tam, maskeli
     // metinde ayıkla. Ortada kalanlara öncelik ver, büyük dökümleri tarama.
     if (k !== maskeli) {
-      const kararlar = maskeli.length <= 256 * 1024 ? O.kararCumleleri(maskeli) : [];
-      kayit.kararlar = [...kararlar.filter(c => !k.includes(c)), ...kararlar.filter(c => k.includes(c))].slice(0, 120); // basım mesaj başına 3 ile sınırlı, tamamı arşive gider
+      const kararlar = O.kirpikKararlari(maskeli, k);
+      if (kararlar.length) kayit.kararlar = kararlar;
       kayit.kirpik = true; kayit.uzunluk = maskeli.length; // başlıkta "KIRPIK: özgün N karakter" olarak görünür
     }
     t.harcanan += k.length; t.liste.push(kayit);
@@ -298,6 +318,12 @@ export function asistanSonucu(d) {
 const tekSatir = t => String(t ?? '').replace(/\s+/g, ' ').trim();
 // Kısa tek satır: baş (üçte iki) ve son (üçte bir) kalır, ortası "karakter atlandı" işaretiyle sayılır.
 const asistanKisalt = (t, tavan) => tekSatir(O.asistanKirp(tekSatir(t), tavan));
+function asistanOzet(r, tavan = AYAR.asistanMesajKarakter, re = yapiTaklidi()) {
+  const uzun = r.metin.length > ASISTAN_HAM;
+  const tam = sirMaskele(r.metin);
+  const maskeli = uzun && tam.length > 4000 ? `${tam.slice(0, 2000)}\n${tam.slice(-2000)}` : tam;
+  return { uzun, maskeli, metin: yapiSavun(asistanKisalt(maskeli, tavan), re) };
+}
 
 // Yeni -> eski gelen nihai yanıtlardan son birkaçını (kısaltılmış) ve karar/söz cümlelerini toplar. Hepsi önce maskelenir.
 function asistanToplayici(sozAdet, kararTavani, sozTavan) {
@@ -310,12 +336,11 @@ function asistanToplayici(sozAdet, kararTavani, sozTavan) {
     if ((r.id && a.idler.has(r.id)) || a.gorulen.has(anahtar)) return;
     if (r.id) a.idler.add(r.id);
     a.gorulen.add(anahtar);
-    const uzun = r.metin.length > ASISTAN_HAM;
-    const maskeli = sirMaskele(uzun ? `${r.metin.slice(0, 2000)}\n${r.metin.slice(-2000)}` : r.metin);
-    if (a.soz.length < sozAdet) a.soz.push({ zaman: r.zaman, metin: yapiSavun(asistanKisalt(maskeli, sozTavan), re) });
-    if (!uzun && a.kararlar.length < kararTavani) {
+    const ozet = asistanOzet(r, sozTavan, re);
+    if (a.soz.length < sozAdet) a.soz.push({ zaman: r.zaman, metin: ozet.metin });
+    if (!ozet.uzun && a.kararlar.length < kararTavani) {
       // Aynı yanıt içinde son cümle önce gelir (yeni -> eski).
-      for (const k of O.asistanKararCumleleri(maskeli, 240).reverse()) {
+      for (const k of O.asistanKararCumleleri(ozet.maskeli, 240).reverse()) {
         if (a.kararlar.length >= kararTavani) break;
         const anahtarK = k.toLocaleLowerCase('tr');
         if (a.kararSet.has(anahtarK)) continue;
@@ -349,7 +374,10 @@ export function topla(yol, { toplam = SINIR.toplam, mesajTavan = SINIR.mesaj, sk
         const d = JSON.parse(satir.toString('utf8'));
         if (aday) {
           const b = birincilMesaj(d);
-          if (b) { birincilGorulen = true; yedek.liste.length = 0; birincil.ekle(b); }
+          if (b) {
+            birincilGorulen = true; yedek.liste.length = 0; yedek.kararlar.length = 0; yedek.kararSet.clear();
+            birincil.ekle(b);
+          }
           else if (!birincilGorulen) { const y = yedekMesaj(d); if (y) yedek.ekle(y); }
         }
         if (asistanAday) { const r = asistanSonucu(d); if (r) asistan.ekle(r); }
@@ -364,6 +392,8 @@ export function topla(yol, { toplam = SINIR.toplam, mesajTavan = SINIR.mesaj, sk
   const iz = {};
   if (asistan.soz.length) iz.soz = asistan.soz;
   if (asistan.kararlar.length) iz.asistanKararlar = asistan.kararlar;
+  const kullaniciKararlar = birincilGorulen ? birincil.kararlar : yedek.kararlar;
+  if (kullaniciKararlar.length) iz.kararlar = kullaniciKararlar;
   if (Object.keys(iz).length) sonuc.iz = iz;
   return sonuc;
 }
@@ -418,33 +448,86 @@ export function korunanMesajlariAyikla(kayit, sid, olay) {
 // Taze durum varsa onu, yoksa/eskiyse dökümden canlı hesaplananı verir.
 export function durumHazirla(g, yol) {
   const kayit = durumOku(g.session_id);
+  let tekCompact = false;
+  let olay;
   if (kayit && Date.now() - (Date.parse(kayit.olusturma) || 0) <= DURUM_TAZELIK_MS) {
     // PreCompact atlandıysa, yeni kullanıcının düzeltmesini eski bir kaydın arkasında bırakma.
-    let guncel = true; let olay;
+    let guncel = false; let kullaniciBulundu = false; let canliGerek = false;
+    let compactSayisi = 0; let compactBelirsiz = false;
+    let asistan; let yeniAsistan = false;
     try {
+      const once = Date.parse(kayit.olusturma);
+      const ilkMesaj = Array.isArray(kayit.mesajlar) ? kayit.mesajlar[0] : null;
+      const eslesir = m => Boolean(m?.metin && ilkMesaj &&
+        m.zaman === ilkMesaj.zaman && kirp(sirMaskele(m.metin), SINIR.mesaj) === ilkMesaj.metin);
       for (const satir of O.satirlarGeriye(yol, SINIR.blok, Date.now() + 250, SINIR.satir + SINIR.blok)) {
-        if (!olay && satir.indexOf('"compacted"') >= 0) {
-          const d = JSON.parse(satir.toString('utf8'));
-          if (d?.type === 'compacted') { olay = d; continue; }
+        const compactAday = satir.indexOf('"compacted"') >= 0;
+        const birincilAday = satir.indexOf('UserMessage') >= 0 || satir.indexOf('user_message') >= 0;
+        const yedekAday = satir.indexOf('input_text') >= 0;
+        const asistanAday = !asistan && satir.indexOf('final_answer') >= 0 && satir.indexOf('"assistant"') >= 0;
+        if (!compactAday && !birincilAday && !yedekAday && !asistanAday) continue;
+        const d = JSON.parse(satir.toString('utf8'));
+        if (compactAday && d?.type === 'compacted') {
+          const z = Date.parse(d.timestamp);
+          if (!Number.isFinite(z)) compactBelirsiz = true;
+          else if (z >= once) {
+            compactSayisi++;
+            if (compactSayisi === 1) olay = d;
+          }
+          continue;
         }
-        if (satir.indexOf('UserMessage') < 0 && satir.indexOf('user_message') < 0) continue;
-        const m = birincilMesaj(JSON.parse(satir.toString('utf8')));
-        if (!m?.metin) continue;
-        guncel = m.zaman === kayit.mesajlar[0]?.zaman && kirp(sirMaskele(m.metin), SINIR.mesaj) === kayit.mesajlar[0]?.metin;
-        break;
+        if (birincilAday) {
+          const m = birincilMesaj(d);
+          if (m) {
+            kullaniciBulundu = true;
+            guncel = eslesir(m);
+            if (!guncel) canliGerek = true;
+            break;
+          }
+        }
+        if (yedekAday) {
+          const m = yedekMesaj(d);
+          if (m?.metin) {
+            kullaniciBulundu = true;
+            guncel = eslesir(m);
+            if (!guncel) canliGerek = true;
+            break;
+          }
+          continue;
+        }
+        if (asistanAday) {
+          const r = asistanSonucu(d);
+          if (r) asistan = r;
+        }
       }
-    } catch { guncel = false; }
-    if (guncel && olay && Date.parse(olay.timestamp) >= Date.parse(kayit.olusturma)) {
-      return korunanMesajlariAyikla(kayit, g.session_id, olay);
+      if (asistan) {
+        const sozler = Array.isArray(kayit.iz?.soz) ? kayit.iz.soz : [];
+        const metin = asistanOzet(asistan).metin;
+        yeniAsistan = !sozler.some(s => s?.zaman === asistan.zaman && s?.metin === metin);
+      }
+    } catch { guncel = false; canliGerek = true; }
+    tekCompact = compactSayisi === 1 && !compactBelirsiz && Boolean(olay);
+    const bircokCompact = compactSayisi > 1 || compactBelirsiz;
+    if (kullaniciBulundu && guncel && !canliGerek && !bircokCompact && !yeniAsistan) {
+      return tekCompact ? korunanMesajlariAyikla(kayit, g.session_id, olay) : kayit;
     }
-    if (guncel && !olay) return kayit;
   }
   try {
     const s = topla(yol);
     if (s.mesajlar.length || s.skiller.length || s.iz || !kayit) {
-      const veri = { olusturma: new Date().toISOString(), trigger: null, mesajlar: s.mesajlar, skiller: s.skiller };
-      const iz = O.sirMaskeleDerin(O.izBiriktir(s, kayit) || {});
+      let mesajlar = s.mesajlar;
+      let iz = O.sirMaskeleDerin(O.izBiriktir(s, kayit) || {});
+      let zaten = 0;
+      if (kayit && tekCompact) {
+        const canli = { olusturma: kayit.olusturma, mesajlar, iz };
+        const ayik = korunanMesajlariAyikla(canli, g.session_id, olay);
+        mesajlar = ayik.mesajlar;
+        iz = ayik.iz || {};
+        zaten = ayik.zaten || 0;
+      }
+      const veri = { olusturma: new Date().toISOString(), trigger: null, mesajlar, skiller: s.skiller };
       if (Object.keys(iz).length) veri.iz = iz;
+      if (zaten) veri.zaten = zaten;
       return veri;
     }
   } catch (e) { logla('codex-geri-yukle', yazi(`canli okuma: ${e.message}`, `live read: ${e.message}`)); }

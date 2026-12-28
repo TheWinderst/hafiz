@@ -36,6 +36,10 @@ If you set `CODEX_HOME`, use that directory in place of `~/.codex`. Existing cus
 
 Start a disposable conversation. Write “Color preference: blue.” Then change it to “Color preference: green.” After compaction, ask which color is current. Check the conversation’s `son-mesajlar.md` file for the underlying records. You can also run `node --test hooks/compact-zincir.test.mjs` to exercise 20 consecutive handoffs with synthetic data or `npm test` to run the full Node.js suite.
 
+## Long conversations
+
+Both clients look for decisions, restrictions and deadlines in the middle of long messages before shortening them. If a Codex snapshot may be stale, the hook rereads the transcript. For supported user records over 8 MiB and up to 32 MiB, the reader can omit inline attachments and recover text, including queued human messages in Claude. It may also recover an explicit final correction in a very large multiline message. Time, byte and output limits still apply. Ambiguous, malformed or incomplete records can be skipped.
+
 ## Privacy and limits
 
 - Hafız runs locally. It makes no independent network requests. Restored text becomes part of the context your app may send to its model and can consume tokens.
