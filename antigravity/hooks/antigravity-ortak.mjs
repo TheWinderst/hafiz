@@ -582,6 +582,7 @@ export function olayKaydet(sid, cp, veri, geriBasimUzunlugu) {
       onTokens: Number.isFinite(cp?.onTokens) ? cp.onTokens : null,
       ozetKarakter: typeof cp?.icerik === 'string' ? cp.icerik.length : 0,
       geriBasimKarakter: Number.isFinite(geriBasimUzunlugu) ? geriBasimUzunlugu : 0,
+      tahminiToken: Number.isFinite(geriBasimUzunlugu) ? Math.ceil(geriBasimUzunlugu / 4) : 0,
       kullaniciMesaj: Array.isArray(veri?.mesajlar) ? veri.mesajlar.length : 0,
       kullaniciKarar: Array.isArray(veri?.iz?.kararlar) ? veri.iz.kararlar.length : 0,
       asistanKarar: Array.isArray(veri?.iz?.asistanKararlar) ? veri.iz.asistanKararlar.length : 0,

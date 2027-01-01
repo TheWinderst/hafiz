@@ -1,5 +1,4 @@
 {
-  "durumDizini": "../hafiz-durum",
   "saklamaGunu": 7,
   "boyutMB": 50,
   "toplamKarakter": 80000,
@@ -8,11 +7,13 @@
   "parcaKarakter": 9500,
   "ozetSayisi": 5,
   "dil": "tr",
-  "kullaniciEtiketi": null,
-  "ekSatir": "",
   "sirMaskeleme": true,
   "sonMesajAdedi": 20,
   "asistanMesajKarakter": 1200,
   "asistanKararTavani": 40,
-  "uyariEsigi": 300000
+  "durumDizini": "../hafiz-durum",
+  "kullaniciEtiketi": null,
+  "ekSatir": "",
+  "uyariEsigi": 300000,
+  "pencereBoyutu": 512000
 }

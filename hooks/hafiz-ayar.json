@@ -1,5 +1,4 @@
 {
-  "durumDizini": "~/.claude/hafiz-durum",
   "saklamaGunu": 7,
   "boyutMB": 50,
   "toplamKarakter": 80000,
@@ -12,6 +11,12 @@
   "sonMesajAdedi": 20,
   "asistanMesajKarakter": 1200,
   "asistanKararTavani": 40,
+  "durumDizini": "~/.claude/hafiz-durum",
   "ozetDili": "tr",
-  "kapi": { "acik": true, "alt": 375000, "olagan": 380000, "tavan": 385000 }
+  "kapi": {
+    "acik": true,
+    "alt": 375000,
+    "olagan": 380000,
+    "tavan": 385000
+  }
 }

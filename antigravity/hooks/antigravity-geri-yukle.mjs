@@ -16,7 +16,10 @@ const PLANNER_ISARET = Buffer.from('"PLANNER_RESPONSE"');
 const IN_TOK_RE = /"input_tokens"\s*:\s*"?(\d+)"?/;
 const CACHE_TOK_RE = /"cache_read_tokens"\s*:\s*"?(\d+)"?/;
 const VARSAYILAN_UYARI_ESIGI = 300000;
-const AG_PENCERE = 512000;
+const VARSAYILAN_PENCERE = 512000;
+const MIN_PENCERE = 32000;
+const MAX_PENCERE = 10000000;
+const CHUNK_BAYT = 16 * 1024 * 1024;
 let basildi = false;
 
 function cik(nesne) {
@@ -53,6 +56,7 @@ function hizliAyar() {
   const ayarYolu = process.env.HAFIZ_AYAR_DOSYASI || path.join(BURASI, 'hafiz-ayar.json');
   let kok = path.join(path.dirname(BURASI), 'hafiz-durum');
   let uyariEsigi = VARSAYILAN_UYARI_ESIGI;
+  let pencereBoyutu = VARSAYILAN_PENCERE;
   let dil = 'tr';
   try {
     const a = JSON.parse(fs.readFileSync(ayarYolu, 'utf8'));
@@ -66,11 +70,14 @@ function hizliAyar() {
       if (typeof a.uyariEsigi === 'number' && Number.isFinite(a.uyariEsigi) && a.uyariEsigi >= 0) {
         uyariEsigi = Math.floor(a.uyariEsigi);
       }
+      if (typeof a.pencereBoyutu === 'number' && Number.isFinite(a.pencereBoyutu)) {
+        pencereBoyutu = Math.min(MAX_PENCERE, Math.max(MIN_PENCERE, Math.floor(a.pencereBoyutu)));
+      }
       if (a.dil === 'en') dil = 'en';
     }
   } catch {}
   if (process.env.HAFIZ_DURUM_DIZIN) kok = path.resolve(process.env.HAFIZ_DURUM_DIZIN);
-  return { kok, uyariEsigi, dil };
+  return { kok, uyariEsigi, pencereBoyutu, dil };
 }
 
 function sonPlannerTokenleri(dilim) {
@@ -136,16 +143,48 @@ function hizliIzYaz(kok, yol, veri) {
 function deltaOku(yol, oncekiBoyut) {
   const lst = fs.lstatSync(yol);
   if (lst.isSymbolicLink() || !lst.isFile() || lst.size <= 0 || lst.size === oncekiBoyut) return null;
-  const st = lst;
-  let start = st.size < oncekiBoyut ? 0 : oncekiBoyut;
-  if (st.size - start > MAX_DELTA_BAYT) start = st.size - MAX_DELTA_BAYT;
-  const len = st.size - start;
-  const buf = Buffer.allocUnsafe(len);
+  const kuculdu = lst.size < oncekiBoyut;
+  let start = kuculdu ? 0 : oncekiBoyut;
+  const toplam = lst.size - start;
   const fd = fs.openSync(yol, 'r');
   try {
+    // 64 MB uzeri sicramada ortadaki checkpoint'i sessizce atlama: 16 MB parcalar halinde tara.
+    if (toplam > MAX_DELTA_BAYT) {
+      let pos = start;
+      let checkpointGoruldu = false;
+      let sonDilim = null;
+      let sonNewPos = start;
+      let parcaBuf = Buffer.allocUnsafe(CHUNK_BAYT);
+      let artik = Buffer.alloc(0);
+      while (pos < lst.size) {
+        const iste = Math.min(CHUNK_BAYT, lst.size - pos);
+        let okunan = 0;
+        while (okunan < iste) {
+          const r = fs.readSync(fd, parcaBuf, okunan, iste - okunan, pos + okunan);
+          if (r <= 0) break;
+          okunan += r;
+        }
+        if (okunan <= 0) break;
+        const birlesik = artik.length ? Buffer.concat([artik, parcaBuf.subarray(0, okunan)]) : parcaBuf.subarray(0, okunan);
+        const sonNl = birlesik.lastIndexOf(10);
+        if (sonNl >= 0) {
+          const tam = birlesik.subarray(0, sonNl + 1);
+          if (tam.indexOf(ISARET) >= 0) checkpointGoruldu = true;
+          sonDilim = tam;
+          sonNewPos = pos + okunan - (birlesik.length - (sonNl + 1));
+          artik = Buffer.from(birlesik.subarray(sonNl + 1));
+        } else {
+          artik = Buffer.from(birlesik);
+        }
+        pos += okunan;
+      }
+      if (!sonDilim) return null;
+      return { dilim: sonDilim, newPos: sonNewPos, kuculdu, checkpointGoruldu };
+    }
+    const buf = Buffer.allocUnsafe(toplam);
     let okunan = 0;
-    while (okunan < len) {
-      const r = fs.readSync(fd, buf, okunan, len - okunan, start + okunan);
+    while (okunan < toplam) {
+      const r = fs.readSync(fd, buf, okunan, toplam - okunan, start + okunan);
       if (r <= 0) break;
       okunan += r;
     }
@@ -153,7 +192,7 @@ function deltaOku(yol, oncekiBoyut) {
     const sonNl = veri.lastIndexOf(10);
     if (sonNl < 0) return null;
     const dilim = veri.subarray(0, sonNl + 1);
-    return { dilim, newPos: start + sonNl + 1 };
+    return { dilim, newPos: start + sonNl + 1, kuculdu, checkpointGoruldu: dilim.indexOf(ISARET) >= 0 };
   } finally { try { fs.closeSync(fd); } catch {} }
 }
 
@@ -178,7 +217,7 @@ try {
     cik({});
     process.exit(0);
   }
-  const { kok, uyariEsigi, dil } = hizliAyar();
+  const { kok, uyariEsigi, pencereBoyutu, dil } = hizliAyar();
   const izYol = izDosyasi(kok, sid);
   const cursor = hizliIzOku(izYol);
   let delta = null;
@@ -187,21 +226,24 @@ try {
     cik({});
     process.exit(0);
   }
-  if (delta.dilim.indexOf(ISARET) < 0) {
+  const etkinSonStep = delta.kuculdu ? -1 : cursor.sonStep;
+  const etkinUyari = delta.kuculdu ? false : cursor.uyariVerildi;
+  if (!delta.checkpointGoruldu) {
     let uyariMesaji = '';
-    let uyariVerildi = cursor.uyariVerildi;
+    let uyariVerildi = etkinUyari;
     if (uyariEsigi > 0 && !uyariVerildi && delta.dilim.indexOf(PLANNER_ISARET) >= 0) {
       const tot = sonPlannerTokenleri(delta.dilim);
       if (tot >= uyariEsigi) {
         uyariVerildi = true;
         const k = Math.round(tot / 1000);
-        const pct = Math.min(99, Math.round((tot / AG_PENCERE) * 100));
+        const pk = Math.round(pencereBoyutu / 1000);
+        const pct = Math.min(99, Math.round((tot / pencereBoyutu) * 100));
         uyariMesaji = dil === 'en'
-          ? `**Hafız:** Context reached ~${k}K tokens (~${pct}% of 512K). Consider running \`/compact\` at a convenient breakpoint to keep quality high and quota low; your decisions, skills and active tasks will be restored automatically.`
-          : `**Hafız:** Bağlam ~${k}K tokene ulaştı (512K pencerenin %${pct} kadarı). Kaliteyi ve kotayı korumak için uygun bir ara noktada \`/compact\` çalıştırabilirsin; kararların, becerilerin ve açık işlerin otomatik geri yüklenir.`;
+          ? `**Hafız:** Context reached ~${k}K tokens (~${pct}% of ${pk}K). Consider running \`/compact\` at a convenient breakpoint to keep quality high and quota low; your decisions, skills and active tasks will be restored automatically.`
+          : `**Hafız:** Bağlam ~${k}K tokene ulaştı (${pk}K pencerenin %${pct} kadarı). Kaliteyi ve kotayı korumak için uygun bir ara noktada \`/compact\` çalıştırabilirsin; kararların, becerilerin ve açık işlerin otomatik geri yüklenir.`;
       }
     }
-    try { hizliIzYaz(kok, izYol, { boyut: delta.newPos, sonStep: cursor.sonStep, uyariVerildi }); } catch {}
+    try { hizliIzYaz(kok, izYol, { boyut: delta.newPos, sonStep: etkinSonStep, uyariVerildi }); } catch {}
     if (uyariMesaji) {
       cik({ injectSteps: [{ systemMessage: { systemMessage: '', metadata: { user_markdown: uyariMesaji } } }] });
     } else {
@@ -219,8 +261,8 @@ try {
     process.exit(0);
   }
   const cp = A.sonCheckpointBul(k.transcriptYol);
-  if (!cp || !Number.isFinite(cp.step) || cp.step <= cursor.sonStep) {
-    try { A.izYaz(sid, { boyut: delta.newPos, sonStep: cursor.sonStep, uyariVerildi: cursor.uyariVerildi }); } catch {}
+  if (!cp || !Number.isFinite(cp.step) || (!delta.kuculdu && cp.step <= etkinSonStep)) {
+    try { A.izYaz(sid, { boyut: delta.newPos, sonStep: etkinSonStep, uyariVerildi: etkinUyari }); } catch {}
     cik({});
     process.exit(0);
   }
