@@ -41,6 +41,10 @@ const VARSAYILAN_METINLER = {
   mdSkiller: skiller => yazi(`Açık skill'ler (yeni -> eski): ${skiller.join(', ')}`, `Open skills (newest first): ${skiller.join(', ')}`),
   mdMesajBasligi: zaman => `## ${zaman || '?'}`,
   tamListe: yol => yazi(`Tam liste: ${yol}`, `Full list: ${yol}`),
+  ilkHedefSatiri: (zaman, metin) => yazi(
+    `Oturumun ilk hedefi (${zaman || '?'}): "${metin}" (çapa; yeni düzeltme çelişirse yeni olan geçerli).`,
+    `Session initial goal (${zaman || '?'}): "${metin}" (anchor; newer corrections win on conflict).`
+  ),
   kararArsivi: (yol, adet) => yazi(`bütün karar cümleleri (${adet}, eskiden yeniye): ${yol}; aşağıda olmayan eski bir karar gerekiyorsa önce orada ara`, `all decision sentences (${adet}, oldest first): ${yol}; look there first for an older decision not listed below`),
   ozetUyarisi: ({ harf, sn, enCok, arsiv }) => yazi(`ÖNCEKİ ÖZETİN ÖLÇÜSÜ: ${harf} karakterdi${sn ? `, sıkıştırma ${sn} saniye sürdü` : ''}. Hedefin çok üstünde: her tekrarında uzuyor ve sonraki sıkıştırmayı öne çekiyor. Bu özet en çok ${enCok} karakter olsun; bu sınır yukarıdaki birebir koruma maddesinden önce gelir.
 Yer açmak için şunları yazma: yerini yenisine bırakmış karar, bitmiş işin ayrıntısı, övgü ve yorum cümleleri, sıradaki adımı etkilemeyen dosya, sayı ve kavram dökümü.${arsiv ? ` Kullanıcının bütün karar cümleleri birebir ${arsiv} içinde duruyor; eskileri kopyalama, geçerli olanı tek cümleyle yaz.` : ''}
@@ -582,12 +586,12 @@ function codexInsanMi(d) {
   if (d.isSidechain || d.isMeta || d.isCompactSummary || d.isSynthetic || d.sourceToolAssistantUUID || d.toolUseResult) return false;
   if (d.userType && d.userType !== 'external') return false;
   if (d.origin && d.origin.kind && d.origin.kind !== 'human') return false;
-  if (d.turnOrigin && d.turnOrigin !== 'human') return false;
+  if (d.turnOrigin && d.turnOrigin !== 'human' && d.turnOrigin !== 'sdk') return false;
   const p = d.payload;
   if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
   if (p.isSidechain || p.isMeta || p.isCompactSummary || p.isSynthetic || p.toolUseResult) return false;
   if (p.origin && p.origin.kind && p.origin.kind !== 'human') return false;
-  if (p.turnOrigin && p.turnOrigin !== 'human') return false;
+  if (p.turnOrigin && p.turnOrigin !== 'human' && p.turnOrigin !== 'sdk') return false;
   return true;
 }
 
@@ -1096,7 +1100,7 @@ function insanMesajiMi(d) {
   if (d.isMeta || d.isSidechain || d.isCompactSummary || d.isSynthetic || d.sourceToolAssistantUUID || d.toolUseResult) return false;
   if (d.userType && d.userType !== 'external') return false;
   if (d.origin && d.origin.kind && d.origin.kind !== 'human') return false; // task-notification vb.
-  if (d.turnOrigin && d.turnOrigin !== 'human') return false; // task_notification, sistem donusleri
+  if (d.turnOrigin && d.turnOrigin !== 'human' && d.turnOrigin !== 'sdk') return false; // task_notification, sistem donusleri
   const c = d.message.content;
   if (Array.isArray(c) && c.some(b => b && b.type === 'tool_result')) return false;
   return true;
@@ -1247,8 +1251,9 @@ const SIR_KURALLARI = [
       return `${ad}${ayrac}${GZL(turBul(ad))}${deger.slice(son.length)}`;
     }]
 ];
+const SIR_ON_SUZ = /[:=]|BEGIN |(?:sk|glpat)-|gh[pousr]_|github_pat_|xox[baprs]-|A(?:KIA|SIA)|AIza|hf_|bearer/i;
 export function sirMaskele(metin, acik = AYAR.sirMaskeleme) {
-  if (!acik || typeof metin !== 'string' || metin.length < 6) return metin;
+  if (!acik || typeof metin !== 'string' || metin.length < 6 || !SIR_ON_SUZ.test(metin)) return metin;
   let t = metin;
   for (const [r, yerine] of SIR_KURALLARI) t = typeof r === 'function' ? r(t) : t.replace(r, yerine);
   return t;
@@ -1779,9 +1784,22 @@ export function kararBirlestir(yeni, eski, tavan = IZ.kararSakla) {
     if (soz) ekli.set(x.zaman, [...(ekli.get(x.zaman) || []), { x, soz }]);
   }
   const yalin = cikis.filter(x => !ekli.get(x.zaman)?.some(y => y.x !== x && y.soz.includes(x.metin)));
-  // Eski sürümün 320 karakterde kestiği cümlenin tamı geldiyse kesik hali düşer.
-  const tekil = yalin.filter(x => !(x.metin.length >= 200 && x.metin.endsWith('…') &&
-    yalin.some(y => y !== x && y.metin.length >= x.metin.length && y.metin.startsWith(x.metin.slice(0, -1)))));
+  // Eski sürümün 320 karakterde kestiği cümlenin tamı geldiyse kesik hali düşer (64 karakterlik önek kovalarıyla O(N)).
+  const uzunKova = new Map();
+  for (const y of yalin) {
+    if (y.metin.length < 200) continue;
+    const on = y.metin.slice(0, 64);
+    let l = uzunKova.get(on);
+    if (!l) { l = []; uzunKova.set(on, l); }
+    l.push(y);
+  }
+  const tekil = yalin.filter(x => {
+    if (x.metin.length < 200 || !x.metin.endsWith('…')) return true;
+    const adaylar = uzunKova.get(x.metin.slice(0, 64));
+    if (!adaylar || adaylar.length < 2) return true;
+    const kok = x.metin.slice(0, -1);
+    return !adaylar.some(y => y !== x && y.metin.length >= x.metin.length && y.metin.startsWith(kok));
+  });
   tekil.sort(yeniOnce);
   return tekil.slice(0, tavan);
 }
@@ -2497,16 +2515,47 @@ export function ozetGeriBildirimi(sid) {
   } catch (e) { logla('compact-ozet-olcusu', e?.message || e); return ''; }
 }
 
+export function izDaralt(iz) {
+  if (!iz || typeof iz !== 'object') return iz;
+  const turler = { kararlar: IZ.kararSakla, asistanKararlar: AYAR.asistanKararTavani, olaylar: 40, sonuclar: 20 };
+  const dar = { ...iz };
+  for (const [ad, tavan] of Object.entries(turler)) {
+    if (!Array.isArray(dar[ad])) continue;
+    const secilen = izSec(dar[ad], tavan);
+    if (secilen.length) dar[ad] = secilen;
+    else delete dar[ad];
+  }
+  return dar;
+}
+
 export function durumYaz(sid, trigger, sonuc, olay = null) {
   const f = durumDosyalari(sid);
   const onceki = durumOku(sid);
-  try { kararArsivle(sid, sirMaskeleDerin(izBiriktir(sonuc, onceki, { sinirsiz: true }))); } catch (e) { logla('compact-karar-arsivi', e?.message || e); }
-  const iz = izBiriktir(sonuc, onceki);
-  if (iz !== sonuc?.iz) sonuc = { ...sonuc, iz };
-  sonuc = sirMaskeleDerin(sonuc);
-  const veri = { olusturma: new Date().toISOString(), trigger: trigger || null, mesajlar: sonuc.mesajlar, skiller: sonuc.skiller };
-  if (sonuc.gorev) veri.gorev = sonuc.gorev;
-  if (sonuc.iz) veri.iz = sonuc.iz;
+  const tamIz = sirMaskeleDerin(izBiriktir(sonuc, onceki, { sinirsiz: true }));
+  try { kararArsivle(sid, tamIz); } catch (e) { logla('compact-karar-arsivi', e?.message || e); }
+  const darIz = tamIz ? izDaralt(tamIz) : undefined;
+  const mesajlar = sirMaskeleDerin(sonuc.mesajlar);
+  const skiller = sirMaskeleDerin(sonuc.skiller);
+  const gorev = sonuc.gorev ? sirMaskeleDerin(sonuc.gorev) : null;
+  let ilkMesaj = (onceki?.ilkMesaj && typeof onceki.ilkMesaj.metin === 'string' && onceki.ilkMesaj.metin.trim())
+    ? onceki.ilkMesaj
+    : (sonuc?.ilkMesaj && typeof sonuc.ilkMesaj.metin === 'string' && sonuc.ilkMesaj.metin.trim()
+      ? { zaman: typeof sonuc.ilkMesaj.zaman === 'string' ? sonuc.ilkMesaj.zaman : '', metin: tekSatir(sirMaskele(sonuc.ilkMesaj.metin), 480) }
+      : null);
+  if (!ilkMesaj) {
+    const enEski = [...dizi(mesajlar)].reverse().find(m => m && !m.rol && !m.es && typeof m.metin === 'string' && m.metin.trim());
+    if (enEski) ilkMesaj = { zaman: typeof enEski.zaman === 'string' ? enEski.zaman : '', metin: tekSatir(enEski.metin, 480) };
+  }
+  const veri = {
+    olusturma: new Date().toISOString(),
+    trigger: trigger || null,
+    compactSayisi: (Number.isInteger(onceki?.compactSayisi) ? onceki.compactSayisi : (onceki ? 1 : 0)) + 1,
+    mesajlar,
+    skiller
+  };
+  if (gorev) veri.gorev = gorev;
+  if (darIz) veri.iz = darIz;
+  if (ilkMesaj) veri.ilkMesaj = ilkMesaj;
   if (olay) veri.olay = olay;
   atomikYaz(f.json, JSON.stringify(veri, null, 1));
   atomikYaz(f.md, mdUret(veri));
@@ -2657,6 +2706,14 @@ export function onsoz(veri, sid) {
       satirlar.push(metinler.skillSatiri(ad));
     }
     if (metinler.ekSatir.trim()) satirlar.push(metinler.ekSatir.trim());
+    if (veri.ilkMesaj?.metin && !veri.ilkKorundu) {
+      const ornek = veri.ilkMesaj.metin.slice(0, 60);
+      const varMi = (veri.mesajlar || []).some(m => !m.rol && (m.zaman === veri.ilkMesaj.zaman || (ornek.length >= 12 && m.metin?.includes(ornek))));
+      if (!varMi) {
+        const satir = metinler.ilkHedefSatiri(veri.ilkMesaj.zaman, tekSatir(yapiSavun(veri.ilkMesaj.metin), 320));
+        if (satirlar.join('\n').length + satir.length + 1 <= SINIR.parca1Ayrilan - 120) satirlar.push(satir);
+      }
+    }
     if (veri.mesajlar?.some(m => m.rol === 'asistan') || veri.korunanAtlanan) {
       satirlar.push(metinler.asistanSatiri(veri.mesajlar.filter(m => m.rol === 'asistan' && m.uzunluk > m.metin.length).length, veri.korunanAtlanan || 0));
     }
@@ -2930,14 +2987,14 @@ function gunlukKilidi(yol, beklemeMs = 0) {
   return null;
 }
 
-function gunlukKisalt(yol, bayt, satir) {
+function gunlukKisalt(yol, bayt, satir, esikBayt = bayt, esikSatir = satir) {
   const fd = fs.openSync(yol, 'r');
-  try { return gunlukKisaltAcik(fd, yol, bayt, satir); } finally { fs.closeSync(fd); }
+  try { return gunlukKisaltAcik(fd, yol, bayt, satir, esikBayt, esikSatir); } finally { fs.closeSync(fd); }
 }
-function gunlukKisaltAcik(fd, yol, bayt, satir) {
+function gunlukKisaltAcik(fd, yol, bayt, satir, esikBayt = bayt, esikSatir = satir) {
   const t = fs.readFileSync(yol, 'utf8');
   let l = t.split('\n'); if (l[l.length - 1] === '') l.pop();
-  if (Buffer.byteLength(t) <= bayt && l.length <= satir) return false;
+  if (Buffer.byteLength(t) <= esikBayt && l.length <= esikSatir) return false;
   l = l.slice(-satir);
   while (l.length && Buffer.byteLength(l.join('\n') + '\n') > bayt) l.splice(0, Math.max(1, Math.ceil(l.length / 10)));
   // Okumadan sonra kilitsiz eklenen satır varsa korunur.
@@ -2950,12 +3007,12 @@ function gunlukKisaltAcik(fd, yol, bayt, satir) {
   return true;
 }
 
-export function gunlukBuda(yol, { bayt = GUNLUK.bayt, satir = GUNLUK.satir, kilitli = false } = {}) {
+export function gunlukBuda(yol, { bayt = GUNLUK.bayt, satir = GUNLUK.satir, esikBayt = bayt, esikSatir = satir, kilitli = false } = {}) {
   let kilit = null;
   try {
     if (!fs.lstatSync(yol).isFile()) return false;
     if (!kilitli) { kilit = gunlukKilidi(yol); if (!kilit) return false; }
-    return gunlukKisalt(yol, bayt, satir);
+    return gunlukKisalt(yol, bayt, satir, esikBayt, esikSatir);
   } catch { return false; }
   finally { if (kilit) try { fs.unlinkSync(kilit); } catch {} }
 }
@@ -2968,7 +3025,12 @@ export function gunlukEkle(ad, kayit) {
     try { if (fs.lstatSync(yol).isSymbolicLink()) return false; } catch {}
     kilit = gunlukKilidi(yol, 1500);
     fs.appendFileSync(yol, JSON.stringify(kayit) + '\n', { mode: 0o600 });
-    if (kilit) gunlukBuda(yol, { kilitli: true });
+    if (kilit) {
+      let boy = 0; try { boy = fs.statSync(yol).size; } catch {}
+      if (boy > GUNLUK.satir * 8) {
+        gunlukBuda(yol, { kilitli: true, esikSatir: GUNLUK.satir + 200, esikBayt: GUNLUK.bayt + 256 * 1024 });
+      }
+    }
     return true;
   } catch (e) { logla('gunluk', e?.message || e); return false; }
   finally { if (kilit) try { fs.unlinkSync(kilit); } catch {} }

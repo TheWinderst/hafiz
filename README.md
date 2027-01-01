@@ -2,7 +2,7 @@
 
 # Hafız
 
-**Claude Code ve Codex’te uzun konuşmalara kaldığınız yerden devam edin.** Hafız, uygulama konuşmayı kısaltmadan önce son mesajları, kararları ve düzeltmeleri bilgisayarınızda saklar. Kısaltma bittiğinde ilgili kayıtları aynı konuşmaya geri ekler.
+**Claude Code, Codex ve Google Antigravity’de uzun konuşmalara kaldığınız yerden devam edin.** Hafız, uygulama konuşmayı kısaltmadan önce son mesajları, kararları ve düzeltmeleri bilgisayarınızda saklar. Kısaltma bittiğinde ilgili kayıtları aynı konuşmaya geri ekler.
 
 [Kurulum](#hızlı-başlangıç) · [Gizlilik](#gizlilik-ve-saklama) · [Sınama](DOGRULAMA.md) · [English guide](README.en.md) · [MIT](LICENSE)
 
@@ -16,6 +16,7 @@
 | --- | --- | --- | --- |
 | [Claude Code](#kurulum) | `node install.mjs --kuru` | `node install.mjs` | `node uninstall.mjs` |
 | [Codex](#codex-cli-ve-masaüstü) | `node install-codex.mjs --kuru` | `node install-codex.mjs` | `node uninstall-codex.mjs` |
+| [Google Antigravity](#google-antigravity-app-cli-ve-ide) | `node install-antigravity.mjs --kuru` | `node install-antigravity.mjs` | `node uninstall-antigravity.mjs` |
 
 `--kuru` hiçbir dosyayı değiştirmez. İkisini de kullanıyorsanız iki kurulumu ayrı çalıştırın. Ek bir paket, hesap veya API anahtarı gerekmez. Uygulamanızın bağlam ayarını değiştirmeniz gerekmez.
 
@@ -158,6 +159,8 @@ Claude ve Codex, her kısaltmada aynı oturumun bir önceki kaydını yeni konu�
 - Eski bir tercih açıkça aynı alan adıyla değiştirildiğinde, örneğin “Renk tercihim: mavi” ardından “Renk tercihim: yeşil” geldiğinde karar listesinde son değer kalır. Diğer çelişkilerde konuşmadaki son kullanıcı düzeltmesini ve kaynağını kontrol edin. Geçmiş onaylar yeni işlemler için izin vermez.
 - Geri yükleme alanı dolduğunda güncel kararlara, düzeltmelere ve ilk bağlama yer ayrılır. Eksik ayrıntı için kancanın bildirdiği `son-mesajlar.md` dosyasının başındaki ilgili bölüme bakın. Ekrandaki saatler aynı UTC günü içinde kısalabilir. Dosyada tam tarih ve saat korunur.
 - Codex aynı oturumun yeni bağlamına eksiksiz aktardığı bir kullanıcı mesajını zaten gösteriyorsa Hafız ikinci kopyayı atlar. Bunun için hem `retained_context` içindeki tam kayıt hem de `replacement_history` içindeki kullanıcı metni eşleşmelidir. Kırpma, eksik veri veya belirsiz tekrar sayısında olağan geri yükleme sürer. Orijinal kayıt değişmez.
+- Oturumun ilk kullanıcı mesajı (`ilkMesaj`) ardışık sıkıştırmalarda hedef çapası olarak saklanır ve son mesaj penceresinden düştüğünde başlıkta hatırlatılır; ekranda zaten görünüyorsa yinelenmez.
+- `node hooks/hafiz-karne.mjs` üç uygulamanın (`--uygulama claude|codex|antigravity|hepsi`) özet ve sıkıştırma kayıtlarını birlikte gösterir.
 
 `node --test hooks/compact-zincir.test.mjs` iki istemcide 20 devir boyunca eski döküm bölümüne erişimi kaldırarak kararları, olayları, düzeltmeleri ve aynı mesajın iki kez yüklenmesini sınar. Testler model çağırmaz.
 
@@ -406,9 +409,27 @@ Codex güven kaydını grup sırasıyla tuttuğu için, Hafız grubundan sonra s
 - **Alt ajan ve `codex exec` oturumları dışarıdadır.** Bir alt ajanın kancası şu işaretlerin her biri tek başına yeterli olacak biçimde reddedilir: girdide `agent_id` ya da `agent_type`; oturum kaydının ilk satırının kök kullanıcı oturumu olmaması; oturum kimliğinin kancaya gelen `session_id` ile eşleşmemesi. Reddedilen alt ajan mesaj ya da özet kaydı oluşturmaz, çıktı vermez ve ana oturumun arşivine dokunmaz. `codex exec` oturumları `execOturumlari` ile açılabilir.
 - Kayıt dosyası yalnız Codex'in `sessions` ve `archived_sessions` klasörlerinden (gerçek yol olarak) kabul edilir; göreli yol, bağlantı ile dışarı çıkan ya da başka klasördeki dosya reddedilir.
 - Kayıt biçimi Codex'in iç ayrıntısıdır ve sürümler arasında değişebilir. Tanınmayan kayıtlar atlanır; geri basım gerekli bilgiyi bulamazsa çıktı vermez, kısaltmayı durdurmaz. Her kanca hata durumunda da başarılı çıkış koduyla döner.
-- Okuma sınırları Claude sürümüyle aynıdır: yaklaşık dört saniye, bozuk ve sekiz MB'ı aşan satırlar atlanır.
+- Okuma sınırları Claude sürümüyle aynıdır: yaklaşık dört saniye, bozuk ve sekiz MB'ı aşan satırlar atlanır. Toplam geri tarama 128 MiB ile sınırlıdır.
+- Devam eden iş izi (`update_plan`, `apply_patch`, `write_file`, `edit_file`, `spawn_agent`) geri basıma eklenir ve `olaylar.jsonl` dosyasına yalnızca özet sayılar yazılır. Alt ajan reddi sessizdir; `hata.log` dosyasını kirletmez.
 
 Codex sınamaları `node --test codex/codex.test.mjs` ile ayrı çalışır; paket kökündeki `node --test` ise hepsini birlikte çalıştırır. Sınamalar sahte `CODEX_HOME` ve sahte ev klasörü kullanır, gerçek `~/.codex` ve `~/.claude` klasörlerine dokunmaz ve `codex` komutunu çalıştırmaz.
+
+## Google Antigravity (App, CLI ve IDE)
+
+Hafız, Google Antigravity için `PreInvocation` kancası üzerinden çalışır. Konuşma dökümünde yeni bir `CHECKPOINT` kaydı gördüğünde sıkıştırma öncesi kullanıcı mesajlarını, kararları, açık becerileri, görev listesini, değiştirilen dosyaları ve oturumun ilk hedefini geri yükler. Normal turlarda artımlı bayt imleci (`ag-iz.json`) yalnızca eklenen yeni satırlara bakar.
+
+- **Tekrar ayıklama:** Checkpoint özetindeki `# User Requests` bölümünde zaten eksiksiz yer alan uzun kullanıcı istekleri (ek/görsel satırı farkları soyularak) ikinci kez basılmaz.
+- **İsteğe bağlı 300K hatırlatması:** Bağlam `uyariEsigi` değerine (varsayılan `300000`) ulaştığında sıkıştırma döngüsü başına bir kez token tüketmeyen bir uyarı bandı gösterir (`0` kapatır). Dil `hafiz-ayar.json` içindeki `dil` (`tr` / `en`) ayarını izler.
+
+### Kurulum ve kaldırma
+
+```sh
+node install-antigravity.mjs --kuru   # önizleme
+node install-antigravity.mjs          # ~/.gemini/config/hooks.json içine ekler
+node uninstall-antigravity.mjs        # yalnız Hafız kaydını kaldırır
+```
+
+Ayar dosyası `~/.gemini/hafiz/hafiz-ayar.json`, arşiv klasörü `~/.gemini/hafiz-durum/` konumundadır. Alt ajan oturumları (`rootConversationId` farklıysa) ve geçmiş/çatallanmış checkpoint kayıtları sessizce atlanır; kayıt dosyası yalnızca Antigravity'nin kendi oturum klasörü içinden okunur ve sembolik bağlantılar reddedilir.
 
 ## Doğrulama
 

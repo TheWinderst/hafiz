@@ -19,6 +19,8 @@ npm test
 | Kısaltma eşiği, elle kısaltma, etkin araç çalışması | `node --test hooks/compact-kapisi.test.mjs` |
 | İş sırası, görev kimlikleri, zaman ve görünür kayıtlar | `node --test hooks/compact-iz.test.mjs` |
 | Codex oturum doğrulaması, içerik sınırları ve kurulum | `node --test codex/codex.test.mjs` |
+| Çekirdek iyileştirmeler: hızlı maskeleme, ilk hedef çapası, günlük histerezisi | `node --test hooks/compact-iyilestirme.test.mjs` |
+| Google Antigravity doğrulama, tekrar ayıklama, 300K uyarı ve kurulum | `node --test antigravity/antigravity.test.mjs` |
 | Claude Code kurulumu ve ayarların korunması | `node --test kurulum.test.mjs paket.test.mjs` |
 
 Özel uyarlama gerektiren testler geçici klasörde örnek bir uyarlama oluşturur. Bilgisayarınızdaki özel ayar dosyasını depoya kopyalamayın.

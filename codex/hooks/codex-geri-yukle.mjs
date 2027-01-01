@@ -9,7 +9,10 @@ try {
   const g = JSON.parse((await C.stdinOku()) || '{}');
   if (g.source === 'compact') {
     const k = C.codexOturumu(g);
-    if (!k.ok) throw new Error(C.yazi(`reddedildi: ${k.neden}`, `rejected: ${k.neden}`));
+    if (!k.ok) {
+      if (k.sessiz) process.exit(0);
+      throw new Error(C.yazi(`reddedildi: ${k.neden}`, `rejected: ${k.neden}`));
+    }
     const metin = C.geriBasimMetni(C.durumHazirla(g, k.yol), g.session_id);
     if (metin) C.ciktiYaz(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: metin } }));
   }

@@ -4,7 +4,7 @@
 
 [Türkçe](README.md) · [MIT license](LICENSE)
 
-Hafız helps Claude Code and Codex resume a long conversation after context compaction. Before compaction, it saves recent messages and extracts decisions, corrections and reported events. Afterward, it returns a bounded selection to the same conversation. User decisions and assistant commitments stay separate.
+Hafız helps Claude Code, Codex, and Google Antigravity resume a long conversation after context compaction. Before compaction, it saves recent messages and extracts decisions, corrections and reported events. Afterward, it returns a bounded selection to the same conversation. User decisions and assistant commitments stay separate.
 
 ## Install
 
@@ -18,6 +18,7 @@ Choose the row for your app. The preview prints the proposed changes without wri
 | --- | --- | --- | --- |
 | Claude Code | `node install.mjs --kuru` | `node install.mjs` | `node uninstall.mjs` |
 | Codex CLI or desktop | `node install-codex.mjs --kuru` | `node install-codex.mjs` | `node uninstall-codex.mjs` |
+| Google Antigravity | `node install-antigravity.mjs --kuru` | `node install-antigravity.mjs` | `node uninstall-antigravity.mjs` |
 
 The integrations are independent. If you use both, run both installers. The installers preserve existing Hafız settings. You can leave the context window unchanged. If your app requests hook approval, review the commands before enabling them.
 
@@ -29,6 +30,7 @@ Turkish is the default. To use English, set `"dil": "en"` and `"ozetDili": "en"`
 | --- | --- | --- |
 | Claude Code | `~/.claude/hafiz/hafiz-ayar.json` | `~/.claude/hafiz-durum/` |
 | Codex | `~/.codex/hafiz/hafiz-ayar.json` | `~/.codex/hafiz-durum/` |
+| Google Antigravity | `~/.gemini/hafiz/hafiz-ayar.json` | `~/.gemini/hafiz-durum/` |
 
 If you set `CODEX_HOME`, use that directory in place of `~/.codex`. Existing custom hook installations may use different paths. Check the preview.
 
@@ -38,7 +40,7 @@ Start a disposable conversation. Write “Color preference: blue.” Then change
 
 ## Long conversations
 
-Both clients look for decisions, restrictions and deadlines in the middle of long messages before shortening them. If a Codex snapshot may be stale, the hook rereads the transcript. For supported user records over 8 MiB and up to 32 MiB, the reader can omit inline attachments and recover text, including queued human messages in Claude. It may also recover an explicit final correction in a very large multiline message. Time, byte and output limits still apply. Ambiguous, malformed or incomplete records can be skipped.
+Both clients look for decisions, restrictions and deadlines in the middle of long messages before shortening them. Across consecutive compactions, the session's first user message is kept as a goal anchor (`ilkMesaj`) and shown when it falls out of the recent message window. On Google Antigravity, an optional zero-token UI reminder fires once per compaction cycle at `uyariEsigi` (default `300000`, set `0` to disable), and long requests already present verbatim in the checkpoint's `# User Requests` section are not duplicated. If a Codex snapshot may be stale, the hook rereads the transcript. For supported user records over 8 MiB and up to 32 MiB, the reader can omit inline attachments and recover text, including queued human messages in Claude. It may also recover an explicit final correction in a very large multiline message. Time, byte and output limits still apply. Ambiguous, malformed or incomplete records can be skipped.
 
 ## Privacy and limits
 

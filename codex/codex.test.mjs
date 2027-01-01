@@ -1026,3 +1026,48 @@ test('kurulum: Homebrew sürümlü node yolu kararlı bin yoluna çevrilir', () 
     assert.equal(K.nodeYolu('/usr/local/bin/node'), '/usr/local/bin/node');
   } finally { fs.rmSync(kok, { recursive: true, force: true }); }
 });
+
+test('alt ajan reddi hata.log dosyasını kirletmez', () => {
+  const sid = 'alt-sessiz-1';
+  const d = path.join(KOK, 'alt-sessiz-durum');
+  const logYol = path.join(d, 'hata.log');
+  const altYol = rollout(sid, [meta(sid, { source: { subagent: 'worker' } }), kul('ALT')]);
+  const r1 = kos('codex-oncesi.mjs', girdi(sid, altYol, { agent_id: 'a99' }), { HAFIZ_DURUM_DIZIN: d });
+  const r2 = kos('codex-sonrasi-kaydet.mjs', girdi(sid, altYol, { agent_id: 'a99' }), { HAFIZ_DURUM_DIZIN: d });
+  const r3 = kos('codex-geri-yukle.mjs', girdi(sid, altYol, { agent_id: 'a99', source: 'compact' }), { HAFIZ_DURUM_DIZIN: d });
+  assert.equal(r1.kod, 0); assert.equal(r2.kod, 0); assert.equal(r3.kod, 0);
+  assert.equal(fs.existsSync(logYol), false, 'alt ajan reddi hata.log yazmamalı');
+});
+
+test('codex iş izi (update_plan, apply_patch), ilkMesaj çapası ve olaylar.jsonl telemetrisi', () => {
+  const sid = 'iz-codex-1';
+  const planCall = JSON.stringify({
+    type: 'response_item', timestamp: '2027-01-01T10:02:00Z',
+    payload: { type: 'function_call', name: 'update_plan', arguments: JSON.stringify({ plan: [{ step: 'Planı çıkar', status: 'completed' }, { step: 'Yamayı uygula', status: 'in_progress' }] }) }
+  });
+  const patchCall = JSON.stringify({
+    type: 'response_item', timestamp: '2027-01-01T10:03:00Z',
+    payload: { type: 'custom_tool_call', name: 'apply_patch', input: '*** Begin Patch\n*** Update File: /tmp/codex/app.mjs\n*** End Patch\n' }
+  });
+  const satirlar = [
+    meta(sid),
+    kul('İLK HEDEF CODEX: Bunu çoklu sıkıştırmada asla unutma.', '2027-01-01T10:00:00Z'),
+    planCall,
+    patchCall,
+    ...Array.from({ length: 24 }, (_, i) => kul(`Ara mesaj ${i}: devam. ` + 'x'.repeat(200), `2027-01-01T10:${String(10 + i).padStart(2, '0')}:00Z`)),
+    compacted('CODEX ÖZET METNİ', [], new Date().toISOString())
+  ];
+  const yol = rollout(sid, satirlar);
+  const d = path.join(KOK, 'codex-iz-durum');
+  kos('codex-oncesi.mjs', girdi(sid, yol), { HAFIZ_DURUM_DIZIN: d });
+  kos('codex-sonrasi-kaydet.mjs', girdi(sid, yol), { HAFIZ_DURUM_DIZIN: d });
+  const r = kos('codex-geri-yukle.mjs', girdi(sid, yol, { source: 'compact' }), { HAFIZ_DURUM_DIZIN: d });
+  const ctx = basilan(r);
+  assert.match(ctx, /Planı çıkar/);
+  assert.match(ctx, /Yamayı uygula/);
+  assert.match(ctx, /\/tmp\/codex\/app\.mjs/);
+  const olaylar = fs.readFileSync(path.join(d, 'olaylar.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(olaylar.length, 1);
+  assert.equal(olaylar[0].oturum, sid);
+  assert.equal(olaylar[0].ozetKarakter, 'CODEX ÖZET METNİ'.length);
+});
